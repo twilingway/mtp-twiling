@@ -79,6 +79,24 @@ test("atomic COW migration preserves settings, history, cameras, sources and sec
     id: 'workspace-camera:["public",2,"A:1d:kline:180"]',
     value: { camera: { barSpace: 9, rightOffsetBars: -2 } }
   });
+  const legacyView = {
+    symbol: "A",
+    timeframe: "1d",
+    camera: { barSpace: 9, rightOffsetBars: -2 }
+  };
+  const slotView = {
+    symbol: "B",
+    timeframe: "1h",
+    camera: { barSpace: 11, rightOffsetBars: -4 }
+  };
+  await f.storageDB.put(
+    "preferences",
+    record('workspace-camera-shared:["public",2,"A","kline"]', "public", legacyView)
+  );
+  await f.storageDB.put(
+    "preferences",
+    record('workspace-camera-shared:["public",2,"kline"]', "public", slotView)
+  );
   await f.storageDB.put(
     "preferences",
     record("chart-camera:public:kline", "public", {
@@ -104,6 +122,12 @@ test("atomic COW migration preserves settings, history, cameras, sources and sec
   );
   assert.equal((await f.storage.loadPreferences(target)).chartSettings.grid, false);
   assert.ok(f.database.stores.preferences.has('workspace-camera:["device",2,"A:1d:kline:180"]'));
+  for (const [id, value] of [
+    ['workspace-camera-shared:["device",2,"A","kline"]', legacyView],
+    ['workspace-camera-shared:["device",2,"kline"]', slotView]
+  ]) {
+    assert.deepEqual(f.database.stores.preferences.get(id), record(id, "device", value));
+  }
   assert.ok(f.database.stores.preferences.has(`chart-camera:${target}:kline`));
   assert.ok([...f.database.stores.history.values()].some((entry) => entry.owner === target));
   assert.ok([...f.database.stores.coverage.values()].some((entry) => entry.owner === target));
@@ -113,6 +137,28 @@ test("atomic COW migration preserves settings, history, cameras, sources and sec
   await f.storage.saveWatchlistSnapshot(target, []);
   assert.deepEqual(await prepare(f, { preferredOwner: "bank" }), binding);
   assert.deepEqual(await f.storage.loadWatchlist(target), []);
+});
+
+test("malformed shared slot camera data is rejected before profile migration", async (t) => {
+  const f = await setup(t);
+  await f.storage.savePreferences("public", { engine: "kline" });
+  const view = { symbol: "A", timeframe: "1d", camera: { barSpace: 9, rightOffsetBars: -2 } };
+  for (const [key, value] of [
+    [["public", 17, "kline"], view],
+    [["public", 2, ["kline"]], view],
+    [["public", 2, "B", "kline"], view],
+    [["public", 2, "kline"], { ...view, symbol: "" }],
+    [["public", 2, "kline"], { ...view, timeframe: "unknown" }],
+    [["public", 2, "kline"], { ...view, camera: { ...view.camera, barSpace: 0 } }]
+  ]) {
+    const id = `workspace-camera-shared:${JSON.stringify(key)}`;
+    await f.storageDB.put("preferences", record(id, "public", value));
+    const before = sources(f);
+    await assert.rejects(prepare(f), (error) => error.code === "source-invalid");
+    assert.equal(f.database.stores.preferences.has(journal), false);
+    assertSources(f, before);
+    f.database.stores.preferences.delete(id);
+  }
 });
 
 test("visible preferred owner wins; ready v2 lineage outranks raw and raw bank history remains available", async (t) => {

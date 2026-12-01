@@ -1,4 +1,5 @@
-import { isChartView } from "../model/backup-format.js";
+import { isChartView, isTimeframe } from "../model/backup-format.js";
+import { isInstrumentSymbol } from "../model/instrument-symbol.js";
 import type { ChartCamera, ChartView } from "../model/types.js";
 import { chooseChartView, isChartCamera, parseChartViewKey } from "../charts/view-camera.js";
 
@@ -12,52 +13,59 @@ interface SharedView {
 const memory = new Map<string, SharedView>();
 const writes = new Map<string, Promise<void>>();
 
-function sharedCameraId(owner: string, slot: number, key: string): string | undefined {
-  const source = parseChartViewKey(key);
-  return source
-    ? `workspace-camera-shared:${JSON.stringify([owner, slot, source.symbol, source.engine])}`
-    : undefined;
+function sharedCameraId(owner: string, slot: number, engine: string): string {
+  return `workspace-camera-shared:${JSON.stringify([owner, slot, engine])}`;
 }
 
 function workspaceCameraId(owner: string, slot: number, key: string): string {
   return `workspace-camera:${JSON.stringify([owner, slot, key])}`;
 }
 
+function readSharedView(record: unknown): SharedView | undefined {
+  const value = record && typeof record === "object" && "value" in record ? record.value : null;
+  if (
+    value &&
+    typeof value === "object" &&
+    "symbol" in value &&
+    isInstrumentSymbol(value.symbol) &&
+    "timeframe" in value &&
+    isTimeframe(value.timeframe) &&
+    "camera" in value &&
+    isChartCamera(value.camera)
+  )
+    return { symbol: value.symbol, timeframe: value.timeframe, camera: value.camera };
+  return undefined;
+}
+
 export async function loadWorkspaceView(owner: string, slot: number, key: string) {
   const { get } = await import("./storage-db.js");
-  const id = sharedCameraId(owner, slot, key),
-    source = parseChartViewKey(key),
+  const source = parseChartViewKey(key),
+    id = source && sharedCameraId(owner, slot, source.engine),
     [record, sharedRecord] = await Promise.all([
       get("preferences", workspaceCameraId(owner, slot, key)),
       id ? get("preferences", id) : undefined
     ]);
   const view = record && typeof record === "object" && "value" in record ? record.value : null;
-  let shared = id ? memory.get(id) : undefined;
-  if (!shared && sharedRecord && typeof sharedRecord === "object" && "value" in sharedRecord) {
-    const value: unknown = sharedRecord.value;
-    if (
-      value &&
-      typeof value === "object" &&
-      "symbol" in value &&
-      typeof value.symbol === "string" &&
-      "timeframe" in value &&
-      typeof value.timeframe === "string" &&
-      "camera" in value &&
-      isChartCamera(value.camera)
-    ) {
-      shared = { symbol: value.symbol, timeframe: value.timeframe, camera: value.camera };
-      if (id) memory.set(id, shared);
-    }
-  }
   const saved = isChartView(view) ? view : undefined;
-  return source
-    ? chooseChartView(
-        source.symbol,
-        shared?.key === key ? (shared.view ?? saved) : saved,
-        shared,
-        source.timeframe
-      )
-    : saved;
+  if (!source || !id) return saved;
+
+  let shared = memory.get(id);
+  if (!shared) {
+    shared = readSharedView(sharedRecord);
+    if (shared) memory.set(id, shared);
+  }
+  if (!shared) {
+    const legacyId = `workspace-camera-shared:${JSON.stringify([owner, slot, source.symbol, source.engine])}`;
+    const legacy = readSharedView(await get("preferences", legacyId));
+    // A symbol-specific fallback must not become the slot-wide camera.
+    shared = memory.get(id) ?? (legacy?.symbol === source.symbol ? legacy : undefined);
+  }
+  return chooseChartView(
+    source.symbol,
+    shared?.key === key ? (shared.view ?? saved) : saved,
+    shared,
+    source.timeframe
+  );
 }
 
 export async function saveWorkspaceView(
@@ -66,10 +74,10 @@ export async function saveWorkspaceView(
   key: string,
   value: ChartView
 ): Promise<void> {
-  const id = sharedCameraId(owner, slot, key),
-    source = parseChartViewKey(key),
+  const source = parseChartViewKey(key),
+    id = source && sharedCameraId(owner, slot, source.engine),
     shared =
-      source && isChartCamera(value.camera)
+      source && isTimeframe(source.timeframe) && isChartCamera(value.camera)
         ? { symbol: source.symbol, timeframe: source.timeframe, camera: { ...value.camera } }
         : undefined;
   const snapshot = {

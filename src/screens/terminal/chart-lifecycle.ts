@@ -28,22 +28,13 @@ import { drawingHandleRadius } from "./chart-drawing-touch.js";
 import { observeChartAdapterReady } from "./chart-adapter-ready.js";
 import { chartPriceFormat } from "../../charts/price-format.js";
 import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
+import { workspaceViewReady } from "../../charts/view-camera.js";
 
 function technicalInputs(preferences: TerminalPreferences) {
   const instances = preferences.technicalIndicators ?? [];
   return drawingToolbarSettings(preferences.chartSettings).indicatorsHidden
     ? instances.map((item) => ({ ...item, visible: false }))
     : instances;
-}
-
-function viewAnchorCovered(view: ChartView | undefined, candles: readonly Candle[]): boolean {
-  const timestamp = view?.anchor?.timestamp;
-  const first = candles[0]?.timestamp;
-  const last = candles.at(-1)?.timestamp;
-  return (
-    timestamp === undefined ||
-    (first !== undefined && last !== undefined && timestamp >= first && timestamp <= last)
-  );
 }
 
 export function useChartCanvas(
@@ -237,8 +228,15 @@ export function useChartCanvas(
         ready = !current.importingBackup && current.historyViewReady !== false,
         candles = current.candles,
         showingFallback = ready && candles.length > 0 && current.historyViewFallback === true,
-        waitingForSlotAnchor = slot !== undefined && !viewAnchorCovered(view, candles);
-      owned.persistView = ready && !showingFallback && !waitingForSlotAnchor;
+        waitingForSlotView =
+          slot !== undefined &&
+          !workspaceViewReady(
+            view,
+            candles,
+            current.loading,
+            current.workspaceHistoryComplete === true
+          );
+      owned.persistView = ready && !showingFallback && !waitingForSlotView;
       adapterRef.current = owned;
       adapterReadyRef.current = readiness;
       controller.chart = owned;
@@ -263,11 +261,11 @@ export function useChartCanvas(
       )
         owned.setManualPriceRange?.(manual.range);
       if (ready && candles.length) {
-        if (view && !showingFallback && !waitingForSlotAnchor) owned.setView(view);
+        if (view && !showingFallback && !waitingForSlotView) owned.setView(view);
         owned.setData([...candles], true);
         fittedWorkspaceHistory.current = !current.loading || !!view;
       }
-      if (!ready || !candles.length || waitingForSlotAnchor) pendingSavedView.current = view;
+      if (!ready || !candles.length || waitingForSlotView) pendingSavedView.current = view;
       readiness.check();
     };
     void initialize().catch((error: unknown) => {
@@ -348,8 +346,11 @@ export function useChartCanvas(
       previous = dataRef.current,
       fallback = state.historyViewFallback === true,
       pending = pendingSavedView.current,
-      waitingForSlotAnchor =
-        controller.workspaceSlot !== undefined && !viewAnchorCovered(pending, next);
+      workspace = controller.workspaceSlot !== undefined,
+      waitingForSlotView =
+        workspace &&
+        !workspaceViewReady(pending, next, state.loading, state.workspaceHistoryComplete === true),
+      workspaceView = workspace && !waitingForSlotView ? pending : undefined;
     if (adapter?.retired || state.importRecoveryRequired) return;
     const previousPersistView = adapter?.persistView;
     const publishReadiness = () => {
@@ -359,17 +360,16 @@ export function useChartCanvas(
     if (adapter)
       adapter.persistView =
         !fallback &&
-        !waitingForSlotAnchor &&
+        !waitingForSlotView &&
         !state.importingBackup &&
         state.historyViewReady !== false;
     if (state.importingBackup || state.historyViewReady === false || !adapter || !next.length) {
       publishReadiness();
       return;
     }
-    const firstWorkspaceHistory =
-      controller.workspaceSlot !== undefined && !fittedWorkspaceHistory.current && !pending;
+    const firstWorkspaceHistory = workspace && !fittedWorkspaceHistory.current && !pending;
     if (firstWorkspaceHistory && !state.loading) fittedWorkspaceHistory.current = true;
-    if (next === previous) {
+    if (next === previous && !workspaceView) {
       publishReadiness();
       return;
     }
@@ -378,9 +378,9 @@ export function useChartCanvas(
       next.length >= previous.length &&
       next.length <= previous.length + 1 &&
       previous.every((bar, i) => i >= previous.length - 1 || bar === next[i]);
-    if (pending && controller.workspaceSlot !== undefined && !waitingForSlotAnchor) {
-      adapter.setData([...next], !previous.length);
-      if (!fallback) adapter.setView(pending);
+    if (workspaceView) {
+      if (next !== previous) adapter.setData([...next], !previous.length);
+      if (!fallback) adapter.setView(workspaceView);
       fittedWorkspaceHistory.current = true;
     } else if (firstWorkspaceHistory || (fallback && !dataFallback.current)) {
       adapter.setData([...next], true);
@@ -389,13 +389,13 @@ export function useChartCanvas(
       if (last) adapter.updateBar(last);
     } else {
       const view = previous.length ? adapter.getView() : null;
-      if (!fallback && pending && !waitingForSlotAnchor) adapter.setView(pending);
+      if (!fallback && pending && !waitingForSlotView) adapter.setView(pending);
       adapter.setData([...next], !previous.length);
       if (view) adapter.setView(view);
     }
     dataRef.current = next;
     dataFallback.current = fallback;
-    if (!waitingForSlotAnchor) pendingSavedView.current = undefined;
+    if (!waitingForSlotView) pendingSavedView.current = undefined;
     if (!previous.length && controller.chart === adapter) adapterReadyRef.current?.check();
     else publishReadiness();
   }, [
@@ -403,6 +403,7 @@ export function useChartCanvas(
     state.candles,
     state.historyViewReady,
     state.historyViewFallback,
+    state.workspaceHistoryComplete,
     state.loading,
     state.importingBackup,
     state.importRecoveryRequired

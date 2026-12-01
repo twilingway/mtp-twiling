@@ -116,12 +116,14 @@ function fixtures(annotations = async () => ({ drawings: [], images: [] }), serv
     "screens/terminal/workspace-panel-controller.js"
   );
   const selection = [];
-  const create = (slot) => new WorkspacePanelController(root, slot, (uid) => selection.push(uid));
+  const create = (slot, onSelect = (uid) => selection.push(uid)) =>
+    new WorkspacePanelController(root, slot, onSelect);
   return {
     create,
     first,
     second,
     selection,
+    root,
     state,
     market,
     requests,
@@ -243,9 +245,11 @@ test("progressively loads the selected depth and preserves older bars through th
   await immediate();
   const recent = f.requests[0];
   assert.ok(recent.range.from > now - 35 * day);
+  assert.equal(panel.getSnapshot().workspaceHistoryComplete, false);
   recent.resolve({ candles: [body(now - day)] });
   await immediate();
   assert.equal(panel.getSnapshot().candles.length, 1);
+  assert.equal(panel.getSnapshot().workspaceHistoryComplete, false);
   const older = f.requests[1];
   assert.equal(older.range.to, recent.range.from);
   older.resolve({ candles: [body(older.range.from)] });
@@ -254,6 +258,7 @@ test("progressively loads the selected depth and preserves older bars through th
   assert.equal(oldest.range.from, now - 35 * day);
   oldest.resolve({ candles: [body(oldest.range.from)] });
   await immediate();
+  assert.equal(panel.getSnapshot().workspaceHistoryComplete, true);
   assert.equal(f.watches.length, 1);
   const { TIMEFRAMES } = f.load("model/history-codec.js");
   f.watches[0].listener({ uid: "SECOND", interval: TIMEFRAMES["1h"].stream, bar: body(now, 74) });
@@ -262,6 +267,32 @@ test("progressively loads the selected depth and preserves older bars through th
     [oldest.range.from, older.range.from, now - day, now]
   );
   panel.stop();
+});
+
+test("failed and retired history extensions cannot mark an auxiliary window complete", async (t) => {
+  const f = fixtures();
+  f.state.preferences = { ...f.state.preferences, rangeDays: 35 };
+  const panel = f.create(2);
+  t.after(() => panel.stop());
+  panel.configure(f.first, f.state);
+  await immediate();
+  f.requests[0].resolve({ candles: [body(now - day)] });
+  await immediate();
+  const retired = f.requests[1];
+  panel.configure(f.second, f.state);
+  await immediate();
+  assert.equal(retired.options.signal.aborted, true);
+  retired.resolve({ candles: [body(retired.range.from)] });
+  await immediate();
+  assert.equal(panel.getSnapshot().workspaceHistoryComplete, false);
+  assert.deepEqual(panel.getSnapshot().candles, []);
+
+  f.requests[2].resolve({ candles: [body(now - day)] });
+  await immediate();
+  f.requests[3].reject(new Error("older history unavailable"));
+  await immediate();
+  assert.equal(panel.getSnapshot().workspaceHistoryComplete, false);
+  assert.equal(panel.getSnapshot().historyHelp, "Не удалось догрузить историю.");
 });
 
 test("late history and annotations cannot cross an instrument change", async () => {
@@ -291,6 +322,71 @@ test("late history and annotations cannot cross an instrument change", async () 
   assert.deepEqual(f.selection, ["FIRST"]);
   panel.stop();
 });
+
+for (const fromSearch of [false, true]) {
+  test(`instrument selection via ${fromSearch ? "add to watchlist" : "preferences"} captures the outgoing view before changing route`, async (t) => {
+    const f = fixtures();
+    const calls = [];
+    const stored = deferred();
+    const panel = f.create(2, (uid) => {
+      calls.push(["select", uid]);
+      panel.configure(
+        f.state.rows.find((row) => row.uid === uid),
+        f.state
+      );
+    });
+    t.after(() => {
+      stored.resolve();
+      panel.stop();
+    });
+    panel.configure(f.first, f.state);
+    await immediate();
+    await panel.setPreferences({ timeframe: "15m", engine: "kline", rangeDays: 2 });
+    panel.saveView = () => {
+      calls.push(["capture", panel.getSnapshot().preferences.instrumentUid]);
+      return stored.promise;
+    };
+
+    const next = fromSearch ? instrument("THIRD") : f.second;
+    f.root.addToWatchlist = async () => {
+      f.state.rows.push(next);
+      return next;
+    };
+    panel.setDialog("instruments");
+    const selection = fromSearch
+      ? panel.addInstrument(next)
+      : panel.setPreferences({ symbol: next.symbol, instrumentUid: next.uid });
+    await immediate();
+    assert.deepEqual(calls, [
+      ["capture", f.first.uid],
+      ["select", next.uid]
+    ]);
+    assert.equal(panel.getSnapshot().dialog, null);
+    const { timeframe, engine, rangeDays, instrumentUid } = panel.getSnapshot().preferences;
+    assert.deepEqual(
+      { timeframe, engine, rangeDays, instrumentUid },
+      {
+        timeframe: "15m",
+        engine: "kline",
+        rangeDays: 2,
+        instrumentUid: next.uid
+      }
+    );
+    assert.equal(f.state.preferences.timeframe, "1h");
+    stored.resolve();
+    await selection;
+
+    calls.length = 0;
+    await panel.setPreferences(
+      { symbol: f.first.symbol, instrumentUid: f.first.uid },
+      false,
+      () => false
+    );
+    assert.deepEqual(calls, []);
+    await panel.setPreferences({ symbol: next.symbol, instrumentUid: next.uid });
+    assert.deepEqual(calls, [["select", next.uid]]);
+  });
+}
 
 test("switching SIBN between daily and hourly candles clears only the selected panel atomically", async () => {
   const end = Date.parse("2026-12-01T00:00:00+03:00");
@@ -329,6 +425,7 @@ test("switching SIBN between daily and hourly candles clears only the selected p
     f.requests.forEach((request) => request.resolve({ candles: [daily] }));
     await immediate();
     assert.deepEqual(panel.getSnapshot().candles, [daily]);
+    assert.equal(panel.getSnapshot().workspaceHistoryComplete, true);
     const siblingSnapshot = sibling.getSnapshot();
     const snapshots = [];
     const update = panel.update.bind(panel);

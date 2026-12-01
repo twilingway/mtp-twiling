@@ -1,4 +1,4 @@
-import type { ChartCamera, ChartView } from "../model/types.js";
+import type { Candle, ChartCamera, ChartView } from "../model/types.js";
 import { isInstrumentViewKey } from "../model/instrument-symbol.js";
 
 export function isChartCamera(value: unknown): value is ChartCamera {
@@ -33,6 +33,24 @@ export function chooseChartView(
   )
     return { camera: { ...shared.camera } };
   return saved ?? (shared ? { camera: shared.camera } : undefined);
+}
+
+export function workspaceViewReady(
+  view: ChartView | undefined,
+  candles: readonly Candle[],
+  loading: boolean,
+  historyComplete: boolean
+): boolean {
+  const timestamp = view?.anchor?.timestamp;
+  if (timestamp === undefined) {
+    const offset = view?.camera?.rightOffsetBars;
+    if (offset === undefined) return true;
+    // Both chart engines keep at least two candles in view when scrolling into history.
+    return !loading && (historyComplete || offset >= 0 || candles.length >= Math.ceil(2 - offset));
+  }
+  const first = candles[0]?.timestamp;
+  const last = candles.at(-1)?.timestamp;
+  return first !== undefined && last !== undefined && timestamp >= first && timestamp <= last;
 }
 
 /** Retain restoration requests while a newly mounted chart has no data yet. */

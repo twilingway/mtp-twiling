@@ -1,13 +1,10 @@
 import { mergeCandles, updateCandleList } from "../../model/history-codec.js";
 import { historyRequestWindow } from "../../model/intervals/calendar.js";
-import { nativeTimeframe } from "../../model/intervals/native-timeframes.js";
 import { withTheme } from "../../model/theme.js";
 import { retainNativeChartType } from "../../model/native-chart-type.js";
 import type { Candle, ChartSettings, HistoryRange, MarketRow } from "../../model/types.js";
 import type { MarketClient } from "../../services/market-client.js";
 import type { PublicMarketReconnect } from "../../services/market-public.js";
-import { nativeInterval } from "../../services/providers/bybit/market.js";
-import { okxNativeInterval } from "../../services/providers/okx/market.js";
 import { TerminalController } from "./controller.js";
 import { importWritable } from "./controller-transfer-guard.js";
 import { changeMenuIndicator, toggleCombinedMtpVisibility } from "./indicator-menu-actions.js";
@@ -19,7 +16,9 @@ import { loadPanelCandles } from "./workspace-panel-candle-queue.js";
 import {
   loadPanelPreferences,
   panelChartSettings,
-  savePanelPreferences
+  panelTimeframe,
+  savePanelPreferences,
+  validatePanelTimeframe
 } from "./workspace-panel-preferences.js";
 import type { PanelPreferences } from "./workspace-panel-preferences.js";
 export { loadWorkspaceInstrument, saveWorkspaceInstrument } from "./workspace-panel-preferences.js";
@@ -27,18 +26,6 @@ export { loadWorkspaceInstrument, saveWorkspaceInstrument } from "./workspace-pa
 export type WorkspacePanelRow = MarketRow & { uid: string };
 
 const dayMs = 86_400_000;
-function panelTimeframe(
-  timeframe: TerminalPreferences["timeframe"],
-  row: WorkspacePanelRow | undefined
-) {
-  if (!row?.providerRef) return timeframe;
-  return timeframe === "2m" ? "1m" : timeframe === "10m" ? "5m" : timeframe;
-}
-
-function availability(parent: TerminalState, row: WorkspacePanelRow | undefined): boolean {
-  return !!row && marketAvailable(parent);
-}
-
 function knownRows(
   current: MarketRow[],
   latest: MarketRow[],
@@ -96,7 +83,7 @@ export class WorkspacePanelController extends TerminalController {
   constructor(
     private readonly parent: TerminalController,
     private readonly slot: number,
-    private readonly selectInstrument: (uid: string) => void
+    private readonly onSelectInstrument: (uid: string) => void
   ) {
     super(slot, parent.panel);
   }
@@ -124,7 +111,7 @@ export class WorkspacePanelController extends TerminalController {
       symbol: row?.symbol ?? "",
       instrumentUid: row?.uid ?? null,
       ...(row?.providerRef && { providerRef: row.providerRef }),
-      timeframe: panelTimeframe(local.timeframe, row),
+      timeframe: panelTimeframe(local.timeframe, row?.providerRef?.provider),
       chartSettings: {
         ...(shared.chartSettings.theme && { theme: shared.chartSettings.theme }),
         ...local.chartSettings
@@ -145,7 +132,7 @@ export class WorkspacePanelController extends TerminalController {
       this.disconnect = undefined;
     }
     const market = this.sessionKey();
-    const ready = availability(parent, row);
+    const ready = !!row && marketAvailable(parent);
     const local =
       this.configuredOwner === parent.owner && this.local
         ? this.local
@@ -165,7 +152,7 @@ export class WorkspacePanelController extends TerminalController {
             owner: parent.owner,
             row,
             market,
-            timeframe: panelTimeframe(local.timeframe, row),
+            timeframe: panelTimeframe(local.timeframe, row.providerRef?.provider),
             rangeDays: local.rangeDays
           }
         : undefined;
@@ -233,6 +220,7 @@ export class WorkspacePanelController extends TerminalController {
             ? state.dialog
             : null,
         historyViewReady: true,
+        workspaceHistoryComplete: false,
         loading: !!route,
         historyHelp: route ? "Загружаем историю…" : "Выберите инструмент"
       });
@@ -265,6 +253,11 @@ export class WorkspacePanelController extends TerminalController {
       parent.rows.some((row) => row.uid === route.row.uid && row.symbol === route.row.symbol)
     );
   }
+  private selectInstrument(uid: string): void {
+    if (this.row?.uid !== uid) void this.saveView().catch(() => {});
+    this.onSelectInstrument(uid);
+    this.setDialog(null);
+  }
   override setDialog: TerminalController["setDialog"] = (dialog, section) => {
     if (dialog === "account") this.parent.setDialog(dialog, section);
     else this.drawingSettings.setDialog(dialog, section);
@@ -292,7 +285,6 @@ export class WorkspacePanelController extends TerminalController {
         .rows.some((row) => row.uid === instrumentUid && row.symbol === symbol)
     ) {
       this.selectInstrument(instrumentUid);
-      this.setDialog(null);
       return;
     }
     // Switching the interval does not edit the drawing document being loaded.
@@ -313,7 +305,7 @@ export class WorkspacePanelController extends TerminalController {
       locale,
       timeZone
     } = patch;
-    if (timeframe) this.validateTimeframe(timeframe);
+    if (timeframe) validatePanelTimeframe(timeframe, this.row?.providerRef?.provider);
     if (
       rangeDays !== undefined &&
       (!Number.isFinite(rangeDays) || rangeDays < 1 || rangeDays > 3650)
@@ -352,13 +344,6 @@ export class WorkspacePanelController extends TerminalController {
     if (Object.keys(displayPatch).length) await this.parent.setPreferences(displayPatch);
   }
 
-  private validateTimeframe(timeframe: TerminalPreferences["timeframe"]): void {
-    nativeTimeframe(timeframe);
-    const provider = this.row?.providerRef?.provider;
-    if (provider === "bybit") nativeInterval(timeframe);
-    if (provider === "okx") okxNativeInterval(timeframe);
-  }
-
   override setTimeframe: TerminalController["setTimeframe"] = (timeframe) =>
     this.setPreferences({ timeframe });
   override searchInstruments: TerminalController["searchInstruments"] = (...args) =>
@@ -378,7 +363,6 @@ export class WorkspacePanelController extends TerminalController {
     )
       return;
     this.selectInstrument(row.uid);
-    this.setDialog(null);
   };
 
   override toggleIndicator: TerminalController["toggleIndicator"] = (key) =>
@@ -410,7 +394,11 @@ export class WorkspacePanelController extends TerminalController {
     const abort = new AbortController();
     this.historyAbort = abort;
     const active = () => !abort.signal.aborted && this.current(route);
-    this.update({ loading: true, historyHelp: "Загружаем историю…" });
+    this.update({
+      loading: true,
+      workspaceHistoryComplete: false,
+      historyHelp: "Загружаем историю…"
+    });
     return new Promise<void>((resolve) => {
       const apply = (candles: Candle[]) => this.update({ candles });
       const stop = startWorkspaceCandleFeed(
@@ -457,7 +445,9 @@ export class WorkspacePanelController extends TerminalController {
     all: boolean
   ): Promise<void> {
     const from = this.historyFrom;
-    if (this.olderBusy || from === undefined || !this.current(route)) return;
+    const active = () =>
+      this.historyAbort === abort && !abort.signal.aborted && this.current(route);
+    if (this.olderBusy || from === undefined || !active()) return;
     let to = from;
     const now = route.market.serverNow();
     const recent = workspaceHistoryRange(now, route.timeframe, route.rangeDays);
@@ -466,9 +456,11 @@ export class WorkspacePanelController extends TerminalController {
       route.timeframe
     ).from;
     const span = now - recent.from;
-    if (span <= 0 || to <= minimum) return;
+    if (span <= 0 || to <= minimum) {
+      if (all && to <= minimum) this.update({ workspaceHistoryComplete: true });
+      return;
+    }
     this.olderBusy = true;
-    const active = () => !abort.signal.aborted && this.current(route);
     let empty = 0;
     try {
       do {
@@ -495,6 +487,7 @@ export class WorkspacePanelController extends TerminalController {
         if (earlier.length)
           this.update({ candles: mergeCandles(earlier, this.getSnapshot().candles) });
       } while (all && active() && to > minimum && empty < 2);
+      if (all && active()) this.update({ workspaceHistoryComplete: true });
     } catch (error: unknown) {
       if (active() && !(error instanceof Error && error.name === "AbortError"))
         this.update({ historyHelp: "Не удалось догрузить историю." });

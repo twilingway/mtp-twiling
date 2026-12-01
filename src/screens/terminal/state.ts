@@ -120,6 +120,7 @@ export interface TerminalState {
   historyViewReady?: boolean;
   /** The available candles can be shown, but the saved camera is outside their history. */
   historyViewFallback?: boolean;
+  workspaceHistoryComplete?: boolean;
   mobilePanelOpen?: boolean;
   chartRevision: number;
   ready: boolean;

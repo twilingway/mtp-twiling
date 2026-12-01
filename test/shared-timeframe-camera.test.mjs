@@ -47,6 +47,21 @@ function fixture(records = new Map(), hooks = {}) {
   };
 }
 
+test("an auxiliary camera waits for its history to cover the offset or finish loading", () => {
+  const { workspaceViewReady } = fixture().load("charts/view-camera.ts");
+  const live = [{ timestamp: 1700000000000 }];
+  const recent = Array(400).fill(live[0]);
+  const older = Array(503).fill(live[0]);
+  const carried = { camera: camera(12, -500.5) };
+  assert.equal(workspaceViewReady(carried, live, true, false), false);
+  assert.equal(workspaceViewReady(carried, recent, false, false), false);
+  assert.equal(workspaceViewReady(carried, older, false, false), true);
+  assert.equal(workspaceViewReady(carried, recent, false, true), true);
+  assert.equal(workspaceViewReady({ camera: camera(12, 4) }, live, false, false), true);
+  assert.equal(workspaceViewReady(full(), live, true, false), true);
+  assert.equal(workspaceViewReady(full(), [], false, true), false);
+});
+
 test("shared-window refresh drops only its stale camera memory and preserves the peer's canonical camera", async () => {
   const records = new Map(), stale = fixture(records), peer = fixture(records);
   const viewKey = key("GAZP", "1h");
@@ -220,21 +235,81 @@ test("legacy timeframe camera remains a fallback until a new shared camera is sa
   assert.equal(f.records.size, 4);
 });
 
-test("workspace cameras share timeframes while owners, slots, instruments and engines remain independent", async () => {
+test("workspace cameras share timeframes and instruments within the same owner, slot and engine", async () => {
   let f = fixture();
   for (const engine of ["tradingview", "kline"]) {
-    const view = full(camera(engine === "kline" ? 15 : 8, -32));
+    const view = full(camera(engine === "kline" ? 15 : 8, -32)),
+      returning = full(camera(engine === "kline" ? 21 : 18, 12)),
+      sibling = full(camera(4, 6));
     await f.workspace.saveWorkspaceView("owner", 2, key("GAZP", "1d", engine), view);
+    await f.workspace.saveWorkspaceView("owner", 3, key("GAZP", "1d", engine), sibling);
     for (const timeframe of f.native) {
       const restored = await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", timeframe, engine));
       assert.deepEqual(clone(restored), timeframe === "1d" ? view : { camera: view.camera });
     }
     assert.equal(await f.workspace.loadWorkspaceView("owner", 1, key("GAZP", "1h", engine)), undefined);
     assert.equal(await f.workspace.loadWorkspaceView("other", 2, key("GAZP", "1h", engine)), undefined);
-    assert.equal(await f.workspace.loadWorkspaceView("owner", 2, key("SBER", "1h", engine)), undefined);
+    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("SBER", "1d", engine))), { camera: view.camera });
+    await f.workspace.saveWorkspaceView("owner", 2, key("SBER", "1d", engine), returning);
+    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", "1d", engine))), { camera: returning.camera });
+    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 3, key("GAZP", "1d", engine))), sibling);
     f = fixture(f.records);
-    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", "1h", engine))), { camera: view.camera });
+    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", "1h", engine))), { camera: returning.camera });
+    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("SBER", "1d", engine))), returning);
   }
+  assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", "1d"))), { camera: camera(18, 12) });
+});
+
+const legacyWorkspaceId = (symbol) => `workspace-camera-shared:${JSON.stringify(["owner", 2, symbol, "tradingview"])}`;
+
+test("legacy workspace views are read only for their own symbols until the new shared view exists", async () => {
+  const f = fixture();
+  const a = { symbol: "GAZP", timeframe: "1h", camera: camera(5, -12) },
+    b = { symbol: "SBER", timeframe: "1d", camera: camera(7, 9) };
+  f.records.set(legacyWorkspaceId(a.symbol), { value: a });
+  f.records.set(legacyWorkspaceId(b.symbol), { value: b });
+
+  assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", "1h"))), { camera: a.camera });
+  assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("SBER", "1h"))), { camera: b.camera });
+  assert.equal(await f.workspace.loadWorkspaceView("owner", 2, key("LKOH", "1h")), undefined);
+
+  const latest = full(camera(12, -30));
+  await f.workspace.saveWorkspaceView("owner", 2, key("GAZP", "1d"), latest);
+  assert.deepEqual(f.records.get(legacyWorkspaceId(a.symbol)).value, a);
+  assert.deepEqual(f.records.get(legacyWorkspaceId(b.symbol)).value, b);
+  const reloaded = fixture(f.records);
+  assert.deepEqual(clone(await reloaded.workspace.loadWorkspaceView("owner", 2, key("SBER", "1h"))), { camera: latest.camera });
+});
+
+test("malformed workspace camera identifiers leave a valid legacy view available", async () => {
+  const f = fixture();
+  const legacy = { symbol: "GAZP", timeframe: "1d", camera: camera(5, -12) };
+  f.records.set(legacyWorkspaceId(legacy.symbol), { value: legacy });
+  const sharedId = `workspace-camera-shared:${JSON.stringify(["owner", 2, "tradingview"])}`;
+  for (const badValue of [{ symbol: "../GAZP" }, { timeframe: "invalid" }]) {
+    f.records.set(sharedId, { value: { ...legacy, ...badValue, camera: camera(16, 23) } });
+    assert.deepEqual(clone(await f.workspace.loadWorkspaceView("owner", 2, key("GAZP", "1d"))), {
+      camera: legacy.camera
+    });
+  }
+});
+
+test("a delayed legacy workspace lookup yields to the outgoing live camera from another symbol", async () => {
+  const entered = deferred(), gate = deferred();
+  const f = fixture(new Map(), {
+    get: async (id) => {
+      if (id !== legacyWorkspaceId("SBER")) return;
+      entered.resolve();
+      await gate.promise;
+    }
+  });
+  f.records.set(legacyWorkspaceId("SBER"), { value: { symbol: "SBER", timeframe: "1d", camera: camera(5, -12) } });
+  const loading = f.workspace.loadWorkspaceView("owner", 2, key("SBER", "1d"));
+  await entered.promise;
+  const latest = full(camera(16, 23));
+  await f.workspace.saveWorkspaceView("owner", 2, key("GAZP", "1d"), latest);
+  gate.resolve();
+  assert.deepEqual(clone(await loading), { camera: latest.camera });
 });
 
 for (const workspace of [false, true]) {
