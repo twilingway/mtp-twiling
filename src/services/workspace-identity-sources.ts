@@ -112,15 +112,16 @@ function cameraRecord(raw: unknown, physical: string, logical: string): Record<s
   if (!isInstrumentSymbol(value.symbol) || !isChartCamera(value.camera)) throw invalid();
   if (id.startsWith("workspace-camera-shared:")) {
     const parts: unknown = JSON.parse(id.slice("workspace-camera-shared:".length));
+    if (!Array.isArray(parts)) throw invalid();
+    const engine: unknown = parts.at(-1);
     if (
-      !Array.isArray(parts) ||
-      parts.length !== 4 ||
+      (parts.length !== 3 && parts.length !== 4) ||
       parts[0] !== logical ||
       !Number.isInteger(parts[1]) ||
       Number(parts[1]) < 1 ||
       Number(parts[1]) > 16 ||
-      parts[2] !== value.symbol ||
-      !["kline", "tradingview"].includes(String(parts[3])) ||
+      (parts.length === 4 && parts[2] !== value.symbol) ||
+      (engine !== "kline" && engine !== "tradingview") ||
       !isTimeframe(value.timeframe)
     )
       throw invalid();

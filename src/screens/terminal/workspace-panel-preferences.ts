@@ -1,7 +1,11 @@
 import { isProfilePreferences } from "../../model/backup-format.js";
+import { nativeTimeframe } from "../../model/intervals/native-timeframes.js";
+import type { MarketProviderRef } from "../../model/market-provider.js";
 import { THEME_PALETTES, terminalTheme } from "../../model/theme.js";
 import type { ChartSettings, IndicatorFlags } from "../../model/types.js";
 import type { TerminalPreferences } from "./state.js";
+import { nativeInterval } from "../../services/providers/bybit/market.js";
+import { okxNativeInterval } from "../../services/providers/okx/market.js";
 import {
   readWorkspaceLocal,
   writeWorkspaceLocal
@@ -19,6 +23,23 @@ export type PanelPreferences = Pick<
   | "technicalPaneLayout"
   | "indicatorPaneLayout"
 >;
+
+export function panelTimeframe(
+  timeframe: PanelPreferences["timeframe"],
+  provider?: MarketProviderRef["provider"]
+): PanelPreferences["timeframe"] {
+  if (!provider) return timeframe;
+  return timeframe === "2m" ? "1m" : timeframe === "10m" ? "5m" : timeframe;
+}
+
+export function validatePanelTimeframe(
+  timeframe: PanelPreferences["timeframe"],
+  provider?: MarketProviderRef["provider"]
+): void {
+  nativeTimeframe(timeframe);
+  if (provider === "bybit") nativeInterval(timeframe);
+  if (provider === "okx") okxNativeInterval(timeframe);
+}
 
 const noIndicators: IndicatorFlags = {
   ma: false,
