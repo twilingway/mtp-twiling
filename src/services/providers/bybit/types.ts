@@ -41,6 +41,8 @@ export interface BybitCandle {
   quoteTurnover: number;
   /** REST cannot prove whether the latest returned candle is closed. */
   confirmed: boolean | null;
+  /** Exclusive close boundary, supplied by the WebSocket feed. */
+  closesAt?: number;
 }
 export interface BybitQuote {
   ref: InstrumentRef;

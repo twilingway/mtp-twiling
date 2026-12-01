@@ -2,8 +2,9 @@ import type { Chart } from "klinecharts";
 
 /** Recover KLine 9.8.12's dropped pixel-resize callback without changing axis ranges. */
 export function attachKlineCanvasResize(
-  chart: Pick<Chart, "getDom" | "setStyles">,
-  axisWidth: () => number
+  chart: Pick<Chart, "getDom" | "setStyles"> & Partial<Pick<Chart, "getStyles">>,
+  axisSize: () => number | "auto",
+  effectiveWidth?: () => number
 ): (() => void) & { refresh: () => void } {
   const root = chart.getDom();
   if (!root) return Object.assign(() => {}, { refresh() {} });
@@ -28,14 +29,19 @@ export function attachKlineCanvasResize(
           Math.abs(canvas.height - canvas.clientHeight * ratio) > 1)
     );
     if (!stale) return;
+    const previous = chart.getStyles?.().yAxis.size ?? axisSize();
+    const width = effectiveWidth?.() ?? previous;
+    if (width === "auto") return;
+    const forced = width + 1;
     repairing = true;
     // An unchanged chart.resize() cannot re-emit the lost canvas ResizeObserver entry.
     // Public width changes resize both axis and plot canvases, preserving manual Y/camera.
-    chart.setStyles({ yAxis: { size: axisWidth() + 1 } });
+    chart.setStyles({ yAxis: { size: forced } });
     afterPaint(() => {
       frame = 0;
       if (disposed) return;
-      chart.setStyles({ yAxis: { size: axisWidth() } });
+      if (!chart.getStyles || chart.getStyles().yAxis.size === forced)
+        chart.setStyles({ yAxis: { size: axisSize() } });
       repairing = false;
     });
   };

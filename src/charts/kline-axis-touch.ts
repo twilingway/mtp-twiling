@@ -41,6 +41,7 @@ export function attachKlineAxisTouch(container: HTMLElement, chart: Pick<Chart, 
       finish();
       return;
     }
+    if ((event.target as HTMLElement | null)?.closest?.("[data-price-axis-resize]")) return;
     if (active) return;
     const axis = chart.getDom("candle_pane", DomPosition.YAxis),
       touch = event.touches[0];

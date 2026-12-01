@@ -446,16 +446,17 @@ test("spot protocol is snapshot-only; malformed/unrelated messages never modify 
   );
 });
 
-test("WS candle confirm survives normalization and unsupported intervals cannot subscribe", () => {
+test("WS candle confirm and exclusive end survive normalization", () => {
   const protocol = new BybitProtocol("linear");
-  const frame = (confirmed) =>
+  const frame = (confirmed, end = 60_999, ts = 2000 + Number(confirmed)) =>
     JSON.stringify({
       topic: "kline.1.BTCUSDT",
       type: "snapshot",
-      ts: 2000 + Number(confirmed),
+      ts,
       data: [
         {
           start: 1000,
+          end,
           interval: "1",
           open: "10",
           high: "12",
@@ -467,12 +468,18 @@ test("WS candle confirm survives normalization and unsupported intervals cannot 
         }
       ]
     });
-  const first = protocol.consume(frame(false), allowed);
+  const first = protocol.consume(frame(false, 60_999, 2001), allowed);
   assert.equal(first.interval, "1m");
   assert.equal(first.candles[0].timestamp, 1000);
   assert.equal(first.candles[0].confirmed, false);
+  assert.equal(first.candles[0].closesAt, 61_000);
   assert.equal(protocol.consume(frame(true), allowed).candles[0].confirmed, true);
   assert.equal(protocol.consume(frame(false), allowed), null);
+  assert.equal(protocol.consume(frame(true, 999, 3000), allowed).candles[0].closesAt, undefined);
+  assert.equal(
+    protocol.consume(frame(true, Number.MAX_SAFE_INTEGER, 3001), allowed).candles[0].closesAt,
+    undefined
+  );
   for (const interval of ["2m", "10m"])
     assert.throws(
       () => subscriptionTopics("spot", { tickers: [], candles: [{ symbol: "BTCUSDT", interval }] }),

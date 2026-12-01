@@ -23,7 +23,9 @@ import { lightweightDrawingX } from "./lightweight-drawing-projection.js";
 import { lightweightBarTime as time, lightweightMainSeries } from "./lightweight-main-series.js";
 import { lightweightLoadedFit } from "./lightweight-loaded-fit.js";
 import { lightweightLink } from "./lightweight-link.js";
-import { stablePriceAxisWidth } from "./price-axis-layout.js";
+import { measurePriceAxisLabels, priceAxisWidthLimit } from "./price-axis-layout.js";
+import { attachPriceAxisResize } from "./price-axis-resize.js";
+import { PRICE_LABEL_FONT } from "./last-price-label.js";
 import {
   preserveLightweightCamera,
   preserveLightweightProjection,
@@ -44,6 +46,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
   const pendingView = new PendingChartView();
   let pendingPriceRange: { from: number; to: number } | undefined;
   const palette = chartPalette(settings);
+  const fontSize = settings.scaleFontSize ?? 11;
   const dateFormatters = lightweightDateFormatters(timeframe, options);
   const formatTick = (time: Time, type: number) =>
     hasCalendarAxis(timeframe) ? "" : dateFormatters.tickMarkFormatter(time, type);
@@ -52,8 +55,8 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     layout: {
       background: { type: ColorType.Solid, color: palette.background },
       textColor: palette.text,
-      fontFamily: '-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif',
-      fontSize: settings.scaleFontSize ?? 11,
+      fontFamily: PRICE_LABEL_FONT,
+      fontSize,
       attributionLogo: false
     },
     grid: {
@@ -65,8 +68,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     },
     rightPriceScale: {
       borderColor: palette.border,
-      scaleMargins: { top: 0.08, bottom: 0.22 },
-      minimumWidth: stablePriceAxisWidth(row, settings.scaleFontSize ?? 11, container.clientWidth)
+      scaleMargins: { top: 0.08, bottom: 0.22 }
     },
     timeScale: {
       borderColor: palette.border,
@@ -95,6 +97,32 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       timeFormatter: dateFormatters.timeFormatter
     }
   });
+  let manualWidth: number | null = null;
+  let labelWidth = 0;
+  let appliedWidth = 0;
+  let axisResizeFrame: number | null = null;
+  const updateAxisWidth = () => {
+    const minimumWidth = Math.min(
+      priceAxisWidthLimit(container.clientWidth),
+      Math.max(labelWidth, manualWidth ?? 0)
+    );
+    if (appliedWidth === minimumWidth) return;
+    appliedWidth = minimumWidth;
+    chart.applyOptions({ rightPriceScale: { minimumWidth } });
+  };
+  const axisResize = attachPriceAxisResize(
+    container,
+    "right",
+    () => ({
+      width: chart.priceScale("right").width(),
+      height: container.clientHeight - chart.timeScale().height()
+    }),
+    (width) => {
+      manualWidth = width;
+      camera.programmatic(updateAxisWidth);
+    },
+    options.locale === "en" ? "Price scale width" : "Ширина шкалы цен"
+  );
   const stopTouchScroll = observeLightweightTouchScroll(container, chart);
   const calendar = lightweightCalendar(chart, options, () => data);
   const main = lightweightMainSeries(chart, settings, priceFormat);
@@ -113,7 +141,12 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     () => ({
       width: chart.timeScale().width(),
       height: technical.metrics()[0]?.height ?? container.clientHeight - 28
-    })
+    }),
+    measurePriceAxisLabels(container, fontSize),
+    (width) => {
+      labelWidth = width;
+      updateAxisWidth();
+    }
   );
   const legacy = lightweightLegacy(chart, options, lightweightPriceFormat(priceFormat));
   series.setSeriesOrder(3);
@@ -218,7 +251,17 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       restoreView();
     });
   }
-  chart.timeScale().subscribeSizeChange(scheduleViewRestore);
+  chart.timeScale().subscribeSizeChange(() => {
+    if (axisResizeFrame === null) {
+      // The SDK announces plot sizing before publishing the new price-axis width.
+      axisResizeFrame = requestAnimationFrame(() => {
+        axisResizeFrame = null;
+        axisResize.refresh();
+        updateAxisWidth();
+      });
+    }
+    scheduleViewRestore();
+  });
   const projectionDelta = () =>
     technical.hasProjectedPlots() ? projectedBaseDelta(chart.timeScale(), data.length) : 0;
   const link = lightweightLink(
@@ -260,6 +303,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
         legacy.setPriceFormat(format);
       });
       priceFormat = next;
+      axisLabels.refresh();
       technical.refreshNativeMetadata();
     },
     ...lightweightNavigation(
@@ -432,6 +476,8 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     destroy() {
       calendar.dispose();
       main.dispose();
+      axisResize.dispose();
+      if (axisResizeFrame !== null) cancelAnimationFrame(axisResizeFrame);
       stopTouchScroll();
       link.dispose();
       loadedFit.dispose();

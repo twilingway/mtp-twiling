@@ -4,11 +4,31 @@ import type { OkxInstrument } from "./providers/okx/types.js";
 import { providerSeriesId } from "../model/market-provider.js";
 import type { OkxProviderRef } from "../model/market-provider.js";
 import type {
+  Candle,
   CatalogInstrument,
   InstrumentKind,
   InstrumentSearchKind,
   MarketRow
 } from "../model/types.js";
+
+export type PublicCandle = Omit<Candle, "volume" | "confirmed"> & {
+  baseVolume: number;
+  confirmed?: boolean | null;
+};
+
+export function toMarketCandle(value: PublicCandle): Candle {
+  const { timestamp, open, high, low, close, baseVolume, confirmed, closesAt } = value;
+  return {
+    timestamp,
+    open,
+    high,
+    low,
+    close,
+    volume: baseVolume,
+    ...(confirmed != null && { confirmed }),
+    ...(closesAt !== undefined && { closesAt })
+  };
+}
 
 export interface PublicQuote {
   seriesId: string;

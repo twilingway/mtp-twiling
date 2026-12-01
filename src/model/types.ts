@@ -16,6 +16,9 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+  /** Transient provider metadata. Cached OHLCV blocks still use the same format. */
+  confirmed?: boolean;
+  closesAt?: number;
 }
 export interface HistoryRange {
   from: number;

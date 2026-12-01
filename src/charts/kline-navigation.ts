@@ -1,6 +1,7 @@
 import { DomPosition } from "klinecharts";
 import type { Chart } from "klinecharts";
 import type { ChartAdapter } from "./adapter.js";
+import type { Candle } from "../model/types.js";
 import { freezeKlinePriceScale, resetKlinePriceScale } from "./kline-price-scale.js";
 import { navigationCenter, navigationDistance, zoomSpacing } from "./navigation-controls.js";
 
@@ -15,6 +16,19 @@ type NativeChart = Pick<
   | "scrollToRealTime"
   | "getDom"
 >;
+
+export function fitInitialKlineRange(
+  chart: Pick<NativeChart, "getSize" | "setBarSpace" | "scrollToRealTime">,
+  data: readonly Candle[],
+  rangeDays: number,
+  fallbackWidth: number
+) {
+  const since = Date.now() - rangeDays * 86400000;
+  const count = data.filter((bar) => bar.timestamp >= since).length;
+  const width = chart.getSize("candle_pane", DomPosition.Main)?.width ?? fallbackWidth;
+  chart.setBarSpace(Math.max(0.2, Math.min(30, width / Math.max(20, count))));
+  chart.scrollToRealTime();
+}
 
 export function klineNavigation(
   chart: NativeChart,

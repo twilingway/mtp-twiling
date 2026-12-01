@@ -239,6 +239,7 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
       { requestAnimationFrame, cancelAnimationFrame }
     )("charts/lightweight.ts").makeLightweight;
   } else {
+    let axisSize = "auto";
     const chart = {
       getDom: () => null,
       setPaneOptions(options) {
@@ -247,8 +248,18 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
         assert.equal(typeof options.axisOptions.name, "string");
       },
       setPriceVolumePrecision(precision) { priceFormats.push({ precision }); },
-      setStyles(patch) { formatRedraws.push(patch); },
-      getSize: () => size,
+      setStyles(patch) {
+        axisSize = patch.yAxis?.size ?? axisSize;
+        formatRedraws.push(patch);
+      },
+      getStyles: () => ({ yAxis: { size: axisSize } }),
+      getSize: (_pane, position) =>
+        position === "yAxis"
+          ? {
+              height: size.height,
+              width: axisSize === "auto" ? options.container.clientWidth - size.width : axisSize
+            }
+          : size,
       resize() {},
       subscribeAction: (name, callback) => actions.set(name, callback),
       applyNewData(next) {
@@ -313,7 +324,7 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
           registerIndicator() {},
           registerXAxis() {},
           ActionType: { OnDataReady: "ready" },
-          DomPosition: { Main: "main" },
+          DomPosition: { Main: "main", YAxis: "yAxis" },
           IndicatorSeries: { Price: "price" },
           TooltipShowRule: { None: "none" }
         },
@@ -389,7 +400,7 @@ for(const engine of ["lightweight","kline"]){
     assert.equal(f.formatRedraws.length, 1, "precision invalidates native labels immediately");
     assert.deepEqual(Object.keys(f.formatRedraws[0]), ["yAxis"]);
     assert.deepEqual(Object.keys(f.formatRedraws[0].yAxis), ["size"]);
-    assert.equal(f.formatRedraws[0].yAxis.size, 78, "reserve space for three fractional digits");
+    assert.equal(f.formatRedraws[0].yAxis.size, "auto", "measure the updated native labels");
     assert.equal(f.nativeLastPriceLabel(), "57.365");
   }
   if(engine==="lightweight")assert.equal(f.priceFormats.at(-1).minMove,.005);

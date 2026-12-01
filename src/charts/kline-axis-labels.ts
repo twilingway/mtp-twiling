@@ -1,3 +1,4 @@
+import { utils } from "klinecharts";
 import type { Chart } from "klinecharts";
 import type {
   Candle,
@@ -8,11 +9,12 @@ import type {
 } from "../model/types.js";
 import type { ChartPriceFormat } from "./price-format.js";
 import type { CandleCountdownLabel } from "./last-price-label.js";
-import { matchingCountdown } from "./last-price-label.js";
+import { lastPriceBar, matchingCountdown } from "./last-price-label.js";
 import type { DrawingAxisLabels } from "./drawing-axis-labels.js";
 import { klineLastPriceLabel } from "./kline-last-price-label.js";
 import { klineDrawingAxisLabels } from "./kline-drawing-axis-labels.js";
 import type { klineLastPrice } from "./kline-last-price.js";
+import { chartBackground } from "../model/theme.js";
 
 export function klineAxisLabels(
   chart: Chart,
@@ -23,15 +25,30 @@ export function klineAxisLabels(
   project: (point: DrawingPoint) => PixelPoint | null,
   projectTime: (timestamp: number) => number | null,
   size: () => { width: number; height: number },
-  paintFront: () => void
+  paintFront: () => void,
+  measure: (texts: readonly string[]) => number = () => 0,
+  reserveWidth: (width: number) => void = () => {}
 ) {
   let countdown: CandleCountdownLabel | null = null;
   let drawings: DrawingAxisLabels | null = null;
   const fontSize = settings.scaleFontSize ?? 11;
+  const axisBackground = chartBackground(settings);
+  const getLastPriceBar = () => lastPriceBar(getData());
+  const reserveLabels = (price = "", timer = "") =>
+    reserveWidth(measure([price, timer, ...(drawings?.prices.map(({ text }) => text) ?? [])]));
+  const reserveCurrent = () => {
+    const bar = getLastPriceBar();
+    const timer = matchingCountdown(countdown, bar);
+    const price = bar?.close.toFixed(format().precision) ?? "";
+    reserveLabels(
+      timer || !price ? price : (utils?.formatThousands(price, ",") ?? price),
+      timer ?? ""
+    );
+  };
   const composite = klineLastPriceLabel(chart);
   const drawingAxis = klineDrawingAxisLabels(chart, () => {
     const dimensions = size();
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     const y = bar ? project({ timestamp: bar.timestamp, value: bar.close })?.y : undefined;
     return {
       labels: drawings,
@@ -47,8 +64,9 @@ export function klineAxisLabels(
     };
   });
   const refresh = () => {
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     const timer = matchingCountdown(countdown, bar);
+    reserveCurrent();
     lastPrice.update(chart, bar);
     const style = lastPrice.direction(bar);
     const enabled = composite.update(
@@ -59,6 +77,7 @@ export function klineAxisLabels(
             price: bar.close.toFixed(format().precision),
             countdown: timer,
             fill: style.fill,
+            axisBackground,
             text: style.text,
             lineColor: style.color,
             lineVisible: settings.priceLine !== false,
@@ -76,13 +95,14 @@ export function klineAxisLabels(
       refresh();
     },
     setColors(colors: PriceAxisLabelColors | null) {
-      if (!lastPrice.configure(chart, colors, getData().at(-1))) return;
+      if (!lastPrice.configure(chart, colors, getLastPriceBar())) return;
       refresh();
       paintFront();
     },
     setDrawings(next: DrawingAxisLabels | null) {
       if (drawings === next) return;
       drawings = next;
+      reserveCurrent();
       drawingAxis.update();
     },
     dispose() {

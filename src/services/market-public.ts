@@ -29,9 +29,10 @@ import {
   publicCatalogInstrument,
   publicSearchKey,
   searchBybit,
-  supportedBybitInstrument
+  supportedBybitInstrument,
+  toMarketCandle
 } from "./market-public-mapping.js";
-import type { PublicQuote } from "./market-public-mapping.js";
+import type { PublicCandle, PublicQuote } from "./market-public-mapping.js";
 import { OkxMarket, PUBLIC_CATALOG_MAX_AGE_MS } from "./market-okx.js";
 import type { OkxMarketOptions } from "./market-okx.js";
 import { CandleLeases } from "./candle-leases.js";
@@ -67,7 +68,6 @@ interface Events {
   reconnect(source: PublicMarketReconnect): void;
 }
 type PublicSeries = { uid: string; ref: MarketProviderRef; timeframe: Timeframe };
-
 function candleSeries(row: MarketRow, timeframe: Timeframe): PublicSeries {
   const ref = row.providerRef;
   if (!ref || !row.uid || providerSeriesId(ref) !== row.uid)
@@ -409,14 +409,7 @@ export class PublicMarket {
           ? await this.okx.history(ref, timeframe, part, signal)
           : await loadHistory(this.http, ref, timeframe, part, signal);
       signal.throwIfAborted();
-      const next = rows.map((value) => ({
-        timestamp: value.timestamp,
-        open: value.open,
-        high: value.high,
-        low: value.low,
-        close: value.close,
-        volume: value.baseVolume
-      }));
+      const next = rows.map(toMarketCandle);
       if (!this.cachePaused)
         await this.cache.saveHistory(this.owner(), uid, timeframe, next, {
           ...part,
@@ -447,7 +440,7 @@ export class PublicMarket {
   private receiveCandles(
     ref: MarketProviderRef,
     timeframe: string,
-    bars: readonly (Omit<Candle, "volume"> & { baseVolume: number })[]
+    bars: readonly PublicCandle[]
   ): void {
     const uid = providerSeriesId(ref);
     if (
@@ -459,14 +452,7 @@ export class PublicMarket {
     )
       return;
     for (const value of bars) {
-      const bar: Candle = {
-        timestamp: value.timestamp,
-        open: value.open,
-        high: value.high,
-        low: value.low,
-        close: value.close,
-        volume: value.baseVolume
-      };
+      const bar = toMarketCandle(value);
       this.queue(uid, timeframe, bar);
       this.events.candle({ uid, interval: TIMEFRAMES[timeframe].stream, bar });
       if (

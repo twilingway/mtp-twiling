@@ -1,21 +1,24 @@
-import { intlLocale } from "../i18n/preferences.js";
-import type { MarketRow } from "../model/types.js";
-import { precision } from "./adapter.js";
+import { PRICE_LABEL_FONT, PRICE_LABEL_PADDING } from "./last-price-label.js";
 
-/** Reserve the same axis space with or without the native crosshair label. */
-export function stablePriceAxisWidth(
-  row: MarketRow,
-  fontSize: number,
-  containerWidth: number,
-  digits = precision(row)
-): number {
-  const reference = Math.max(1, Math.abs(row.price ?? 0), Math.abs(row.previousClose ?? 0)) * 10;
-  const label = reference.toLocaleString(intlLocale(), {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-    useGrouping: true
-  });
-  const width = Math.max(72, Math.ceil((label.length + 1) * fontSize * 0.65 + 20));
-  // Large imported fonts must still leave a usable plot on small screens.
-  return Math.min(width, Math.max(48, Math.floor(containerWidth * 0.45)));
+export function measurePriceAxisLabels(container: HTMLElement, fontSize: number) {
+  const context = container.ownerDocument?.createElement("canvas").getContext("2d");
+  if (context) context.font = `${fontSize}px ${PRICE_LABEL_FONT}`;
+  return (texts: readonly string[]): number =>
+    texts.reduce(
+      (width, text) =>
+        text
+          ? Math.max(
+              width,
+              Math.ceil(
+                (context?.measureText(text).width ?? text.length * fontSize * 0.6) +
+                  PRICE_LABEL_PADDING
+              )
+            )
+          : width,
+      0
+    );
+}
+
+export function priceAxisWidthLimit(containerWidth: number): number {
+  return Math.floor(containerWidth * 0.45);
 }
