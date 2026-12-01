@@ -9,7 +9,7 @@ import type {
 } from "../model/types.js";
 import type { ChartPriceFormat } from "./price-format.js";
 import type { CandleCountdownLabel } from "./last-price-label.js";
-import { matchingCountdown } from "./last-price-label.js";
+import { lastPriceBar, matchingCountdown } from "./last-price-label.js";
 import type { DrawingAxisLabels } from "./drawing-axis-labels.js";
 import { klineLastPriceLabel } from "./kline-last-price-label.js";
 import { klineDrawingAxisLabels } from "./kline-drawing-axis-labels.js";
@@ -33,10 +33,11 @@ export function klineAxisLabels(
   let drawings: DrawingAxisLabels | null = null;
   const fontSize = settings.scaleFontSize ?? 11;
   const axisBackground = chartBackground(settings);
+  const getLastPriceBar = () => lastPriceBar(getData());
   const reserveLabels = (price = "", timer = "") =>
     reserveWidth(measure([price, timer, ...(drawings?.prices.map(({ text }) => text) ?? [])]));
   const reserveCurrent = () => {
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     const timer = matchingCountdown(countdown, bar);
     const price = bar?.close.toFixed(format().precision) ?? "";
     reserveLabels(
@@ -47,7 +48,7 @@ export function klineAxisLabels(
   const composite = klineLastPriceLabel(chart);
   const drawingAxis = klineDrawingAxisLabels(chart, () => {
     const dimensions = size();
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     const y = bar ? project({ timestamp: bar.timestamp, value: bar.close })?.y : undefined;
     return {
       labels: drawings,
@@ -63,7 +64,7 @@ export function klineAxisLabels(
     };
   });
   const refresh = () => {
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     const timer = matchingCountdown(countdown, bar);
     reserveCurrent();
     lastPrice.update(chart, bar);
@@ -94,7 +95,7 @@ export function klineAxisLabels(
       refresh();
     },
     setColors(colors: PriceAxisLabelColors | null) {
-      if (!lastPrice.configure(chart, colors, getData().at(-1))) return;
+      if (!lastPrice.configure(chart, colors, getLastPriceBar())) return;
       refresh();
       paintFront();
     },

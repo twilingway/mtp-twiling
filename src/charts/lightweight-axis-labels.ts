@@ -7,7 +7,7 @@ import type {
   PixelPoint,
   PriceAxisLabelColors
 } from "../model/types.js";
-import { matchingCountdown } from "./last-price-label.js";
+import { lastPriceBar, matchingCountdown } from "./last-price-label.js";
 import type { CandleCountdownLabel } from "./last-price-label.js";
 import type { DrawingAxisLabels } from "./drawing-axis-labels.js";
 import type { ChartPriceFormat } from "./price-format.js";
@@ -32,15 +32,16 @@ export function lightweightAxisLabels(
   let drawings: DrawingAxisLabels | null = null;
   const fontSize = settings.scaleFontSize ?? 11;
   const axisBackground = chartBackground(settings);
+  const getLastPriceBar = () => lastPriceBar(getData());
   const reserveLabels = () => {
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     const timer = matchingCountdown(countdown, bar);
     const composite = bar && timer ? [bar.close.toFixed(format().precision), timer] : [];
     reserveWidth(measure([...composite, ...(drawings?.prices.map(({ text }) => text) ?? [])]));
   };
   const primitive = lightweightLastPriceLabel(
     () => {
-      const bar = getData().at(-1);
+      const bar = getLastPriceBar();
       const timer = matchingCountdown(countdown, bar);
       const y = bar ? series.priceToCoordinate(bar.close) : null;
       return bar && timer && y !== null
@@ -55,7 +56,7 @@ export function lightweightAxisLabels(
         : null;
     },
     () => {
-      const bar = getData().at(-1);
+      const bar = getLastPriceBar();
       const y = bar ? series.priceToCoordinate(bar.close) : null;
       const dimensions = size();
       return {
@@ -74,7 +75,7 @@ export function lightweightAxisLabels(
   );
   const refresh = () => {
     reserveLabels();
-    const bar = getData().at(-1);
+    const bar = getLastPriceBar();
     if (!bar) {
       if (line) series.removePriceLine(line);
       line = null;
@@ -100,7 +101,7 @@ export function lightweightAxisLabels(
     refresh,
     setCountdown(next: CandleCountdownLabel | null) {
       if (next?.timestamp === countdown?.timestamp && next?.text === countdown?.text) return;
-      const bar = getData().at(-1);
+      const bar = getLastPriceBar();
       const wasComposite = matchingCountdown(countdown, bar) !== null;
       countdown = next;
       if (wasComposite !== (matchingCountdown(countdown, bar) !== null)) refresh();

@@ -6,6 +6,11 @@ export interface CandleCountdownLabel {
   text: string;
 }
 
+export function lastPriceBar(data: readonly Candle[]): Candle | undefined {
+  const bar = data.at(-1);
+  return Number.isFinite(bar?.close) ? bar : undefined;
+}
+
 export function matchingCountdown(
   countdown: CandleCountdownLabel | null,
   bar: Candle | undefined

@@ -61,7 +61,7 @@ export function klineLastPrice(settings: ChartSettings) {
       height: number,
       project: (bar: Candle) => number | undefined
     ) {
-      if (!bar || composite || !separate()) return;
+      if (!bar || !Number.isFinite(bar.close) || composite || !separate()) return;
       const y = project(bar);
       if (y === undefined || !Number.isFinite(y) || y < 0 || y > height) return;
       ctx.save();
