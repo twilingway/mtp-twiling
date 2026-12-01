@@ -35,7 +35,7 @@ const instrument = (symbol) => ({
   availability: "available"
 });
 
-function fixtures(annotations = async () => ({ drawings: [], images: [] })) {
+function fixtures(annotations = async () => ({ drawings: [], images: [] }), serverNow = now) {
   const storage = new Map();
   Object.defineProperty(globalThis, "localStorage", {
     value: {
@@ -74,7 +74,7 @@ function fixtures(annotations = async () => ({ drawings: [], images: [] })) {
   const market = new EventTarget();
   const requests = [];
   const watches = [];
-  market.serverNow = () => now;
+  market.serverNow = () => serverNow;
   market.loadCandles = (symbol, timeframe, range, options) => {
     const gate = deferred();
     requests.push({ symbol, timeframe, range, options, ...gate });
@@ -107,7 +107,7 @@ function fixtures(annotations = async () => ({ drawings: [], images: [] })) {
   const root = {
     getSnapshot: () => state,
     sessionKey: () => market,
-    marketNow: () => now,
+    marketNow: () => serverNow,
     async setPreferences() {
       assert.fail("secondary chart wrote primary preferences");
     }
@@ -290,6 +290,204 @@ test("late history and annotations cannot cross an instrument change", async () 
   await panel.setPreferences({ symbol: "FIRST", instrumentUid: "FIRST" });
   assert.deepEqual(f.selection, ["FIRST"]);
   panel.stop();
+});
+
+test("switching SIBN between daily and hourly candles clears only the selected panel atomically", async () => {
+  const end = Date.parse("2026-12-01T00:00:00+03:00");
+  const f = fixtures(undefined, end);
+  const sibn = instrument("SIBN");
+  f.state.rows.push(sibn);
+  f.state.preferences.timeframe = "1d";
+  const panel = f.create(2);
+  const sibling = f.create(3);
+  // SIBN TQBR MOEX ISS data from 2026-11-30.
+  const daily = {
+    timestamp: Date.parse("2026-11-30T00:00:00+03:00"),
+    open: 506,
+    high: 509.8,
+    low: 496.2,
+    close: 505.5,
+    volume: 1002124
+  };
+  const hourly = {
+    timestamp: Date.parse("2026-11-30T07:00:00+03:00"),
+    open: 505,
+    high: 509,
+    low: 496.2,
+    close: 503.5,
+    volume: 81109
+  };
+
+  try {
+    panel.configure(sibn, f.state);
+    sibling.configure(sibn, f.state);
+    await immediate();
+    assert.deepEqual(
+      f.requests.map(({ timeframe }) => timeframe),
+      ["1d", "1d"]
+    );
+    f.requests.forEach((request) => request.resolve({ candles: [daily] }));
+    await immediate();
+    assert.deepEqual(panel.getSnapshot().candles, [daily]);
+    const siblingSnapshot = sibling.getSnapshot();
+    const snapshots = [];
+    const update = panel.update.bind(panel);
+    panel.update = (patch) => {
+      update(patch);
+      snapshots.push(panel.getSnapshot());
+    };
+
+    await panel.setTimeframe("1h");
+    await immediate();
+    assert.ok(snapshots.length > 0);
+    for (const { preferences, candles } of snapshots) {
+      assert.equal(preferences.timeframe, "1h");
+      assert.deepEqual(candles, []);
+    }
+    assert.equal(f.watches[0].released, true);
+    assert.equal(f.watches[1].released, false);
+    assert.equal(f.requests[2].timeframe, "1h");
+    f.requests[2].resolve({ candles: [hourly] });
+    await immediate();
+    assert.deepEqual(panel.getSnapshot().candles, [hourly]);
+
+    await panel.setPreferences({ timeframe: "1h", engine: "kline" });
+    assert.equal(panel.getSnapshot().preferences.engine, "kline");
+    assert.deepEqual(panel.getSnapshot().candles, [hourly]);
+    assert.equal(f.requests.length, 3);
+
+    await panel.setTimeframe("1d");
+    assert.deepEqual(panel.getSnapshot().candles, []);
+    await immediate();
+    assert.equal(f.requests[3].timeframe, "1d");
+    f.requests[3].resolve({ candles: [daily] });
+    await immediate();
+    assert.deepEqual(panel.getSnapshot().candles, [daily]);
+    assert.equal(sibling.getSnapshot(), siblingSnapshot);
+    assert.equal(f.state.preferences.timeframe, "1d");
+  } finally {
+    panel.stop();
+    sibling.stop();
+  }
+});
+
+test("third panel rejects late history and live updates after rapid 5m to 15m to 1h switches", async () => {
+  const f = fixtures();
+  f.state.preferences.timeframe = "5m";
+  const panel = f.create(3);
+  const { TIMEFRAMES } = f.load("model/history-codec.js");
+  const previous = [body(now - 300000, 20), body(now - 900000, 30)];
+  const current = body(now - 3600000, 40);
+  const emit = (watchIndex, timeframe, bar) =>
+    f.watches[watchIndex].listener({
+      uid: f.first.uid,
+      interval: TIMEFRAMES[timeframe].stream,
+      bar
+    });
+
+  try {
+    panel.configure(f.first, f.state);
+    await immediate();
+    emit(0, "5m", previous[0]);
+    assert.deepEqual(panel.getSnapshot().candles, [previous[0]]);
+    await panel.setTimeframe("15m");
+    assert.deepEqual(panel.getSnapshot().candles, []);
+    await immediate();
+    emit(1, "15m", previous[1]);
+    assert.deepEqual(panel.getSnapshot().candles, [previous[1]]);
+    await panel.setTimeframe("1h");
+    assert.deepEqual(panel.getSnapshot().candles, []);
+    await immediate();
+
+    assert.deepEqual(
+      f.requests.map(({ timeframe }) => timeframe),
+      ["5m", "15m", "1h"]
+    );
+    assert.deepEqual(
+      f.watches.map(({ released }) => released),
+      [true, true, false]
+    );
+    for (const [index, candle] of previous.entries()) {
+      assert.equal(f.requests[index].options.signal.aborted, true);
+      f.requests[index].options.onProgress({ candles: [candle], cached: false, completed: 1 });
+      f.requests[index].resolve({ candles: [candle] });
+      emit(index, f.watches[index].timeframe, candle);
+      emit(2, f.watches[index].timeframe, candle);
+    }
+    await immediate();
+    assert.deepEqual(panel.getSnapshot().candles, []);
+    f.requests[2].resolve({ candles: [current] });
+    await immediate();
+    const live = body(now, 44);
+    emit(2, "1h", live);
+    assert.equal(panel.getSnapshot().preferences.timeframe, "1h");
+    assert.deepEqual(panel.getSnapshot().candles, [current, live]);
+
+    f.market.dispatchEvent(new Event("bank-reconnect"));
+    await immediate();
+    assert.equal(f.requests[3].timeframe, "1h");
+    assert.deepEqual(panel.getSnapshot().candles, [current, live]);
+    f.requests[3].resolve({ candles: [current, live] });
+    await immediate();
+    assert.deepEqual(panel.getSnapshot().candles, [current, live]);
+  } finally {
+    panel.stop();
+  }
+});
+
+test("new auxiliary panels accept a timeframe while their drawing documents load", async () => {
+  const reads = [];
+  const f = fixtures(() => {
+    const gate = deferred();
+    reads.push(gate);
+    return gate.promise;
+  });
+  f.state.preferences.timeframe = "5m";
+  const second = f.create(2);
+  const third = f.create(3);
+  const drawings = [{ id: "kept" }];
+
+  try {
+    second.configure(f.first, f.state);
+    third.configure(f.second, f.state);
+    await immediate();
+    assert.equal(second.getSnapshot().annotationReady, false);
+    assert.equal(third.getSnapshot().annotationReady, false);
+
+    await second.setPreferences({ timeframe: "15m", engine: "kline" });
+    assert.equal(second.getSnapshot().preferences.timeframe, "5m");
+    assert.equal(second.getSnapshot().preferences.engine, "tradingview");
+    await second.setTimeframe("15m");
+    await third.setTimeframe("1h");
+    await immediate();
+    assert.equal(second.getSnapshot().preferences.timeframe, "15m");
+    assert.equal(third.getSnapshot().preferences.timeframe, "1h");
+    assert.deepEqual(
+      f.requests.map(({ timeframe }) => timeframe),
+      ["5m", "5m", "15m", "1h"]
+    );
+
+    f.state.backupBusy = true;
+    second.configure(f.first, f.state);
+    await second.setTimeframe("30m");
+    assert.equal(second.getSnapshot().preferences.timeframe, "15m");
+
+    reads[0].resolve({ drawings: [{ id: "retired" }], images: [] });
+    reads[1].resolve({ drawings: [{ id: "retired" }], images: [] });
+    await immediate();
+    assert.equal(second.getSnapshot().annotationReady, false);
+    assert.equal(third.getSnapshot().annotationReady, false);
+    reads[2].resolve({ drawings, images: [] });
+    reads[3].resolve({ drawings, images: [] });
+    await immediate();
+    assert.equal(second.getSnapshot().annotationReady, true);
+    assert.deepEqual(second.getSnapshot().drawings, drawings);
+    assert.equal(third.getSnapshot().annotationReady, true);
+    assert.deepEqual(third.getSnapshot().drawings, drawings);
+  } finally {
+    second.stop();
+    third.stop();
+  }
 });
 
 test("changing an auxiliary timeframe keeps the already loaded drawing document", async () => {

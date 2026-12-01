@@ -132,7 +132,11 @@ export class WorkspacePanelController extends TerminalController {
     };
   }
 
-  configure(row: WorkspacePanelRow | undefined, parent: TerminalState): void {
+  configure(
+    row: WorkspacePanelRow | undefined,
+    parent: TerminalState,
+    change?: "preferences" | "chartType"
+  ): void {
     const state = this.getSnapshot();
     if (parent.profileTransition && !state.profileTransition) {
       this.retireFeed?.();
@@ -168,6 +172,7 @@ export class WorkspacePanelController extends TerminalController {
     const reset = !sameRoute(this.route, route) || parent.owner !== state.owner;
     const preferences =
       reset ||
+      change ||
       this.shared?.locale !== parent.preferences.locale ||
       this.shared?.timeZone !== parent.preferences.timeZone ||
       this.shared?.watchlistSections !== parent.preferences.watchlistSections ||
@@ -209,6 +214,7 @@ export class WorkspacePanelController extends TerminalController {
       importRecoveryRequired: !!parent.importRecoveryRequired,
       backupBusy: !!parent.backupBusy,
       rows: knownRows(state.rows, parent.rows, row),
+      ...(change === "chartType" && { crosshairBar: null }),
       preferences
     };
     if (reset)
@@ -259,9 +265,6 @@ export class WorkspacePanelController extends TerminalController {
       parent.rows.some((row) => row.uid === route.row.uid && row.symbol === route.row.symbol)
     );
   }
-  private canEdit(state: TerminalState): boolean {
-    return !!this.route && this.current(this.route) && importWritable(state) && !state.backupBusy;
-  }
   override setDialog: TerminalController["setDialog"] = (dialog, section) => {
     if (dialog === "account") this.parent.setDialog(dialog, section);
     else this.drawingSettings.setDialog(dialog, section);
@@ -292,7 +295,11 @@ export class WorkspacePanelController extends TerminalController {
       this.setDialog(null);
       return;
     }
-    if (!this.canEdit(state)) return;
+    // Switching the interval does not edit the drawing document being loaded.
+    const timeframeOnly = patch.timeframe !== undefined && Object.keys(patch).length === 1;
+    const editable = timeframeOnly ? { ...state, annotationReady: true } : state;
+    if (!this.route || !this.current(this.route) || !importWritable(editable) || state.backupBusy)
+      return;
     const {
       indicators,
       technicalIndicators,
@@ -331,12 +338,8 @@ export class WorkspacePanelController extends TerminalController {
       ...(favoriteIntervals && { favoriteIntervals })
     };
     const parent = this.parent.getSnapshot();
-    this.update({
-      preferences: this.combinedPreferences(parent.preferences, this.local, this.row),
-      ...(changingType && { crosshairBar: null })
-    });
+    this.configure(this.row, parent, changingType ? "chartType" : "preferences");
     savePanelPreferences(state.owner, this.slot, this.local);
-    if (timeframe !== undefined || rangeDays !== undefined) this.configure(this.row, parent);
     const theme = chartSettings?.theme;
     const displayPatch: Partial<TerminalPreferences> = {
       ...(locale && locale !== parent.preferences.locale && { locale }),
