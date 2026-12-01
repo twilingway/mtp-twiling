@@ -133,12 +133,14 @@ async function fixture({ ratio = 1, heights = [420, 371] } = {}) {
     getDom: () => ({ querySelectorAll: () => canvases.map((canvas) => canvas.getElement()) }),
     setStyles: (styles) => {
       styleWrites.push(styles.yAxis.size);
+      const size = styles.yAxis.size === "auto" ? width : styles.yAxis.size;
       for (const canvas of canvases)
-        canvas.update(styles.yAxis.size, canvas.getElement().clientHeight);
+        canvas.update(size, canvas.getElement().clientHeight);
       emit();
     }
   };
-  const attach = () => context.exports.attachKlineCanvasResize(chart, () => width);
+  const attach = (auto = false) =>
+    context.exports.attachKlineCanvasResize(chart, () => (auto ? "auto" : width), () => width);
   const settled = () => {
     for (let index = 0; frames.size && index < 20; index++) tick();
     assert.equal(frames.size, 0, "resize recovery must settle");
@@ -173,6 +175,22 @@ async function fixture({ ratio = 1, heights = [420, 371] } = {}) {
     }
   };
 }
+
+test("recovery restores auto layout after pulsing the measured width", async () => {
+  const f = await fixture();
+  f.attach(true);
+  f.emit();
+  f.settled();
+  f.race();
+  f.settled();
+  assert.deepEqual(f.styleWrites, [86, "auto"]);
+  for (const canvas of f.canvases) {
+    const element = canvas.getElement();
+    assert.equal(element.width, element.clientWidth);
+    assert.equal(element.height, element.clientHeight);
+    assert.ok(element.ink);
+  }
+});
 
 test("installed KLine Canvas cannot repaint unchanged fractional pane bounds despite healthy buffers", async () => {
   const f = await fixture({ heights: [598.5672, 33.4328] });

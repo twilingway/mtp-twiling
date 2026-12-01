@@ -327,6 +327,7 @@ test("rechecks an OKX fallback immediately before adding, and leaves saved OKX o
       history.candles.map((candle) => candle.timestamp),
       [start]
     );
+    assert.equal(history.candles[0].confirmed, true);
     assert.ok(f.requests.some((request) => request.cache === "okx:spot:GLM-USDT"));
     assert.ok(f.writes.some((write) => write.uid === "okx:spot:GLM-USDT"));
     assert.ok(
@@ -366,8 +367,8 @@ test("keeps mixed exchanges subscribed and delivers only selected OKX candles an
     okxStream.options.onCandles(row.providerRef, "5m", [tick]);
     okxStream.options.onCandles(row.providerRef, "1m", [tick]);
     assert.deepEqual(
-      f.candles.map(({ uid, bar }) => [uid, bar.volume]),
-      [[row.uid, 17]]
+      f.candles.map(({ uid, bar }) => [uid, bar.volume, bar.confirmed, bar.closesAt]),
+      [[row.uid, 17, true, undefined]]
     );
     okxStream.options.onReconnect();
     assert.deepEqual(f.reconnects, [{ provider: "okx", category: "spot" }]);

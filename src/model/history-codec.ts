@@ -44,8 +44,23 @@ export function decodeCandles(buffer: unknown): Candle[] {
 }
 export function mergeCandles(...parts: readonly (readonly Candle[])[]): Candle[] {
   const byTime = new Map<number, Candle>();
-  for (const part of parts) for (const candle of part) byTime.set(candle.timestamp, candle);
+  for (const part of parts)
+    for (const candle of part)
+      byTime.set(candle.timestamp, keepCandleTiming(byTime.get(candle.timestamp), candle));
   return [...byTime.values()].sort((a, b) => a.timestamp - b.timestamp);
+}
+
+/** An OHLCV-only cache row or a later partial update cannot reopen a confirmed bar. */
+function keepCandleTiming(previous: Candle | undefined, candle: Candle): Candle {
+  if (!previous) return candle;
+  const confirmed = previous.confirmed === true ? true : (candle.confirmed ?? previous.confirmed);
+  const closesAt = candle.closesAt ?? previous.closesAt;
+  if (confirmed === candle.confirmed && closesAt === candle.closesAt) return candle;
+  return {
+    ...candle,
+    ...(confirmed !== undefined && { confirmed }),
+    ...(closesAt !== undefined && { closesAt })
+  };
 }
 export function subtractRanges(
   from: number,
@@ -89,7 +104,7 @@ export function updateCandleList(list: Candle[], bar: Candle): Candle[] {
     return list;
   }
   if (bar.timestamp === last.timestamp) {
-    list[list.length - 1] = bar;
+    list[list.length - 1] = keepCandleTiming(last, bar);
     return list;
   }
   return mergeCandles(list, [bar]);

@@ -368,12 +368,12 @@ test("background candle history and reference-counted streams leave other charts
     const spotStream = f.streams.find((item) => item.category === "spot");
     const linearStream = f.streams.find((item) => item.category === "linear");
     const range = { from: start, to: start + 60_000 };
-    const update = (stream, row, interval, close) =>
+    const update = (stream, row, interval, close, timing = {}) =>
       stream.options.onEvent({
         kind: "candles",
         ref: row.providerRef,
         interval,
-        candles: [{ timestamp: start, open: 100, high: 115, low: 99, close, baseVolume: 2 }]
+        candles: [{ timestamp: start, open: 100, high: 115, low: 99, close, baseVolume: 2, ...timing }]
       });
     f.client.subscribeCandles(spot.uid, "1m");
     const spotEvents = [],
@@ -389,9 +389,7 @@ test("background candle history and reference-counted streams leave other charts
       ({ bar }) => linearEvents.push(bar.close),
       stop.signal
     );
-    const releasePeer = f.client.watchCandles(linear.uid, "5m", ({ bar }) =>
-      peerEvents.push(bar.close)
-    );
+    const releasePeer = f.client.watchCandles(linear.uid, "5m", ({ bar }) => peerEvents.push(bar));
     const concurrent = f.client.loadCandles(linear.symbol, "5m", range, {
       uid: linear.uid,
       signal: stop.signal
@@ -406,7 +404,9 @@ test("background candle history and reference-counted streams leave other charts
     stop.abort();
     await rejected;
     assert.equal(f.writes.filter((write) => write.history?.[4]).length, 0);
-    update(linearStream, linear, "5m", 107);
+    const closesAt = start + 300_000;
+    update(linearStream, linear, "5m", 107, { confirmed: false, closesAt });
+    update(linearStream, linear, "5m", 107, { confirmed: true, closesAt });
     releasePeer();
     releaseLinear();
     update(linearStream, linear, "5m", 108);
@@ -415,7 +415,10 @@ test("background candle history and reference-counted streams leave other charts
     assert.deepEqual(spotStream.subscriptions.candles, [{ symbol: "BTCUSDT", interval: "1m" }]);
     assert.deepEqual(spotEvents, [101]);
     assert.deepEqual(linearEvents, [106]);
-    assert.deepEqual(peerEvents, [106, 107]);
+    assert.deepEqual(
+      peerEvents.map((bar) => [bar.close, bar.confirmed, bar.closesAt]),
+      [[106, undefined, undefined], [107, false, closesAt], [107, true, closesAt]]
+    );
     assert.equal(
       (
         await f.client.loadCandles(spot.symbol, "5m", range, {

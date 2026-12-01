@@ -1,4 +1,4 @@
-import type { Timeframe } from "./types.js";
+import type { Candle, Timeframe } from "./types.js";
 import { shiftUtcMonths, utcMonthStart } from "./intervals/calendar.js";
 
 export interface TradingCalendarInterval {
@@ -99,6 +99,38 @@ export function candleCloseAt(
   );
   const end = closes.length ? Math.max(...closes) : null;
   return end !== null && end > now ? end : null;
+}
+
+/** Bybit and the terminal's OKX UTC intervals trade on aligned periods. */
+export function publicCandleCloseAt(
+  candle: Pick<Candle, "timestamp" | "confirmed" | "closesAt">,
+  timeframe: Timeframe,
+  now: number
+): number | null {
+  const { timestamp, confirmed, closesAt } = candle;
+  if (
+    confirmed ||
+    !Number.isSafeInteger(timestamp) ||
+    timestamp <= 0 ||
+    !Number.isFinite(now) ||
+    now < timestamp ||
+    timeframe === "2m" ||
+    timeframe === "10m"
+  )
+    return null;
+  let end = closesAt;
+  if (end === undefined) {
+    const duration = candleDuration(timeframe);
+    if (duration !== null) {
+      if (timestamp % duration !== 0) return null;
+      end = timestamp + duration;
+    } else {
+      const period = candleCalendarPeriod(timestamp, timeframe);
+      if (period.start !== timestamp) return null;
+      end = period.end;
+    }
+  }
+  return end > now && Number.isFinite(new Date(end).getTime()) ? end : null;
 }
 export function formatCountdown(ms: number): string {
   const seconds = Number.isFinite(ms) ? Math.max(0, Math.ceil(ms / 1000)) : 0;

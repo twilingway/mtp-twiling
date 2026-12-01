@@ -1,6 +1,7 @@
 import type { Chart } from "klinecharts";
 import { lastPriceLabelColors, lastPriceStyle } from "../model/last-price-style.js";
 import type { Candle, ChartSettings, PriceAxisLabelColors } from "../model/types.js";
+import { PRICE_LABEL_FONT } from "./last-price-label.js";
 
 type NativeChart = Pick<Chart, "setStyles">;
 
@@ -20,7 +21,14 @@ export function klineLastPrice(settings: ChartSettings) {
     upColor: up.fill,
     downColor: down.fill,
     noChangeColor: up.fill,
-    text: { show: !composite, color: text, paddingLeft: 4, paddingRight: 4 }
+    text: {
+      show: !composite,
+      color: text,
+      paddingLeft: 4,
+      paddingRight: 4,
+      size: settings.scaleFontSize ?? 11,
+      family: PRICE_LABEL_FONT
+    }
   });
   return {
     styles,

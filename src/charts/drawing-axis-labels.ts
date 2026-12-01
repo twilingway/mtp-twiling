@@ -54,14 +54,14 @@ export function paintDrawingPriceLabels(
 ): void {
   ctx.save();
   ctx.font = `${frame.fontSize}px ${PRICE_LABEL_FONT}`;
-  ctx.textAlign = "right";
+  ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const height = frame.fontSize + 5;
   for (const label of drawingPriceLabels(frame)) {
     ctx.fillStyle = label.fill;
     ctx.fillRect(0, Math.round(label.y - height / 2), width, height);
     ctx.fillStyle = label.textColor;
-    ctx.fillText(label.text, width - 3, Math.round(label.y), Math.max(1, width - 6));
+    ctx.fillText(label.text, width / 2, Math.round(label.y), Math.max(1, width - 6));
   }
   ctx.restore();
 }
