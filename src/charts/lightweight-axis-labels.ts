@@ -7,12 +7,13 @@ import type {
   PixelPoint,
   PriceAxisLabelColors
 } from "../model/types.js";
-import { matchingCountdown } from "./last-price-label.js";
+import { lastPriceBar, matchingCountdown } from "./last-price-label.js";
 import type { CandleCountdownLabel } from "./last-price-label.js";
 import type { DrawingAxisLabels } from "./drawing-axis-labels.js";
 import type { ChartPriceFormat } from "./price-format.js";
 import type { LightweightMainSeries } from "./lightweight-main-series.js";
 import { lightweightLastPriceLabel } from "./lightweight-last-price-label.js";
+import { chartBackground } from "../model/theme.js";
 
 export function lightweightAxisLabels(
   series: LightweightMainSeries,
@@ -21,16 +22,26 @@ export function lightweightAxisLabels(
   format: () => ChartPriceFormat,
   project: (point: DrawingPoint) => PixelPoint | null,
   projectTime: (timestamp: number) => number | null,
-  size: () => { width: number; height: number }
+  size: () => { width: number; height: number },
+  measure: (texts: readonly string[]) => number = () => 0,
+  reserveWidth: (width: number) => void = () => {}
 ) {
   let line: IPriceLine | null = null;
   let colors = lastPriceLabelColors(settings);
   let countdown: CandleCountdownLabel | null = null;
   let drawings: DrawingAxisLabels | null = null;
   const fontSize = settings.scaleFontSize ?? 11;
+  const axisBackground = chartBackground(settings);
+  const getLastPriceBar = () => lastPriceBar(getData());
+  const reserveLabels = () => {
+    const bar = getLastPriceBar();
+    const timer = matchingCountdown(countdown, bar);
+    const composite = bar && timer ? [bar.close.toFixed(format().precision), timer] : [];
+    reserveWidth(measure([...composite, ...(drawings?.prices.map(({ text }) => text) ?? [])]));
+  };
   const primitive = lightweightLastPriceLabel(
     () => {
-      const bar = getData().at(-1);
+      const bar = getLastPriceBar();
       const timer = matchingCountdown(countdown, bar);
       const y = bar ? series.priceToCoordinate(bar.close) : null;
       return bar && timer && y !== null
@@ -39,12 +50,13 @@ export function lightweightAxisLabels(
             price: bar.close.toFixed(format().precision),
             countdown: timer,
             ...lastPriceStyle(settings, bar.close >= bar.open, colors),
+            axisBackground,
             fontSize
           }
         : null;
     },
     () => {
-      const bar = getData().at(-1);
+      const bar = getLastPriceBar();
       const y = bar ? series.priceToCoordinate(bar.close) : null;
       const dimensions = size();
       return {
@@ -62,7 +74,8 @@ export function lightweightAxisLabels(
     }
   );
   const refresh = () => {
-    const bar = getData().at(-1);
+    reserveLabels();
+    const bar = getLastPriceBar();
     if (!bar) {
       if (line) series.removePriceLine(line);
       line = null;
@@ -88,10 +101,11 @@ export function lightweightAxisLabels(
     refresh,
     setCountdown(next: CandleCountdownLabel | null) {
       if (next?.timestamp === countdown?.timestamp && next?.text === countdown?.text) return;
-      const bar = getData().at(-1);
+      const bar = getLastPriceBar();
       const wasComposite = matchingCountdown(countdown, bar) !== null;
       countdown = next;
       if (wasComposite !== (matchingCountdown(countdown, bar) !== null)) refresh();
+      else reserveLabels();
       primitive.update();
     },
     setColors(next: PriceAxisLabelColors | null) {
@@ -102,6 +116,7 @@ export function lightweightAxisLabels(
     setDrawings(next: DrawingAxisLabels | null) {
       if (drawings === next) return;
       drawings = next;
+      reserveLabels();
       primitive.update();
     }
   };

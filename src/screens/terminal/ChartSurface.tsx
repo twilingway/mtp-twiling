@@ -31,7 +31,11 @@ import { createDrawingContextSource } from "./chart-drawing-touch.js";
 import { useChartDrawingInput } from "./chart-drawing-input.js";
 import { AnnotationInlineEditor } from "./drawings/AnnotationInlineEditor.js";
 const chartControls =
-  "[data-image-id],.indicator-legend,.technical-pane-legends,.calendar-analysis-overlays,.drawing-finish,.annotation-inline-editor";
+  "[data-image-id],[data-price-axis-resize],.indicator-legend,.technical-pane-legends,.calendar-analysis-overlays,.drawing-finish,.annotation-inline-editor";
+
+function priceAxisResizeTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-price-axis-resize]") !== null;
+}
 
 export function visibleDrawings(state: TerminalState): Drawing[] {
   if (drawingToolbarSettings(state.preferences.chartSettings).drawingsHidden) return [];
@@ -353,6 +357,7 @@ export function ChartGestures({
       className={`chart-body ${state.activeTool ? "drawing-active" : ""}`}
       style={{ minHeight: minimumHeight }}
       onPointerDownCapture={(event) => {
+        if (priceAxisResizeTarget(event.target)) return;
         event.currentTarget.dataset.drawingTouch = String(event.pointerType === "touch");
         contextSource.down(
           event,
@@ -364,6 +369,7 @@ export function ChartGestures({
         } else ohlc.clear();
       }}
       onPointerMoveCapture={(event) => {
+        if (priceAxisResizeTarget(event.target)) return;
         if (measurement.move(event)) {
           ohlc.clear();
           if (pointer.current) pointer.current.style.display = "none";
@@ -374,6 +380,7 @@ export function ChartGestures({
         }
       }}
       onPointerUpCapture={(event) => {
+        if (priceAxisResizeTarget(event.target)) return;
         cameraInput.up(event);
         if (!measurement.up(event)) {
           ohlc.up(event, Boolean(drag.current || pan.current?.started || measurement.active()));
@@ -414,6 +421,7 @@ export function ChartGestures({
         if (!drag.current && !pan.current) cursor(event.currentTarget, "");
       }}
       onDoubleClickCapture={(event) => {
+        if (priceAxisResizeTarget(event.target)) return;
         if (measurement.active()) return;
         if (drawingInput.finish()) {
           event.preventDefault();

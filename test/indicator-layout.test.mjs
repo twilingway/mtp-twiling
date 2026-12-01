@@ -157,6 +157,7 @@ function nativeFixture({ ratio = 0.3, volume = true } = {}) {
   let data = [],
     volumeHeight = 0,
     priceHeight = 500,
+    axisSize = "auto",
     resize;
   const chart = {
     getDom: () => null,
@@ -168,12 +169,16 @@ function nativeFixture({ ratio = 0.3, volume = true } = {}) {
       }
     },
     setPriceVolumePrecision() {},
-    getSize: (pane) =>
-      pane === "volume_pane"
-        ? volumeHeight
-          ? { height: volumeHeight, width: 800 }
-          : null
-        : { height: priceHeight, width: 800 },
+    getStyles: () => ({ yAxis: { size: axisSize } }),
+    setStyles: (styles) => {
+      axisSize = styles.yAxis?.size ?? axisSize;
+    },
+    getSize: (pane, position) => {
+      const height = pane === "volume_pane" ? volumeHeight : priceHeight;
+      if (!height) return null;
+      const axisWidth = axisSize === "auto" ? 70 : axisSize;
+      return { height, width: position === "yAxis" ? axisWidth : 870 - axisWidth };
+    },
     resize() {},
     subscribeAction: (type, callback) => actions.set(type, callback),
     unsubscribeAction: (type) => actions.delete(type),
@@ -216,7 +221,7 @@ function nativeFixture({ ratio = 0.3, volume = true } = {}) {
       OnVisibleRangeChange: "range",
       OnCrosshairChange: "crosshair"
     },
-    DomPosition: { Main: "main" },
+    DomPosition: { Main: "main", YAxis: "yAxis" },
     IndicatorSeries: { Price: "price" },
     TooltipShowRule: { None: "none" },
     LineType: { Solid: 0 },

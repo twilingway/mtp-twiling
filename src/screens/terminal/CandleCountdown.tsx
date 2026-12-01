@@ -1,38 +1,61 @@
 import { t } from "../../i18n/messages.js";
-import { useEffect, useLayoutEffect, useState } from "react";
-import { candleCloseAt, formatCountdown } from "../../model/candle-clock.js";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { candleCloseAt, formatCountdown, publicCandleCloseAt } from "../../model/candle-clock.js";
 import { selectedMarketRow } from "../../model/selected-instrument.js";
 import type { TradingCalendarDay } from "../../model/candle-clock.js";
 import { useTerminal } from "./context.js";
+import { viewKey } from "./controller-bridge.js";
+import { marketAvailable } from "./market-readiness.js";
+
+const browserOnline = () => navigator.onLine;
+const serverOnline = () => false;
+function watchOnline(update: () => void): () => void {
+  window.addEventListener("online", update);
+  window.addEventListener("offline", update);
+  return () => {
+    window.removeEventListener("online", update);
+    window.removeEventListener("offline", update);
+  };
+}
 
 export function CandleCountdown({ drawingProjection }: { drawingProjection: EventTarget }) {
   const { controller, state } = useTerminal();
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   const [retry, setRetry] = useState(0);
+  const online = useSyncExternalStore(watchOnline, browserOnline, serverOnline);
   const [calendar, setCalendar] = useState<{
     key: string;
     days: readonly TradingCalendarDay[];
   } | null>(null);
-  const { timeframe, chartSettings } = state.preferences;
-  const uid = selectedMarketRow(state.rows, state.preferences)?.uid;
+  const { owner, preferences } = state;
+  const { timeframe, chartSettings } = preferences;
+  const chartKey = viewKey(preferences);
+  const row = selectedMarketRow(state.rows, preferences);
+  const uid = row?.uid;
+  const publicSource = !!row?.providerRef;
   const bar = state.candles.at(-1);
   const timestamp = bar?.timestamp;
-  const enabled = chartSettings.showCandleCountdown !== false;
-  const active =
-    enabled &&
-    state.authenticated &&
-    state.status === "connected" &&
-    !selectedMarketRow(state.rows, state.preferences)?.providerRef;
+  const enabled =
+    !!uid &&
+    chartSettings.showCandleCountdown !== false &&
+    !state.profileTransition &&
+    !state.importingBackup &&
+    !state.importRecoveryRequired;
+  const bankActive =
+    enabled && !publicSource && state.authenticated && state.status === "connected";
+  const publicActive = enabled && publicSource && marketAvailable(state) && online;
+  const active = (bankActive || publicActive) && timestamp !== undefined;
   const day = Math.floor(now / 86400000);
-  const key = `${state.owner}:${uid ?? ""}:${timeframe}:${timestamp ?? ""}:${day}`;
+  const key = JSON.stringify([owner, uid, timeframe, timestamp, day]);
   useEffect(() => {
     if (!active) return;
-    const id = setInterval(() => setNow(controller.marketNow()), 1000);
-    setNow(controller.marketNow());
+    const tick = () => setNow(publicSource ? Date.now() : controller.marketNow());
+    const id = setInterval(tick, 1000);
+    tick();
     return () => clearInterval(id);
-  }, [controller, active]);
+  }, [controller, active, publicSource]);
   useEffect(() => {
-    if (!active || !uid || timestamp === undefined) return;
+    if (!bankActive || !uid || timestamp === undefined) return;
     const abort = new AbortController();
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const requestedAt = controller.marketNow();
@@ -57,17 +80,22 @@ export function CandleCountdown({ drawingProjection }: { drawingProjection: Even
       abort.abort();
       clearTimeout(retryTimer);
     };
-  }, [controller, active, uid, timestamp, timeframe, key, retry]);
+  }, [controller, bankActive, uid, timestamp, timeframe, key, retry]);
   const closesAt =
-    active && timestamp !== undefined && calendar?.key === key
-      ? candleCloseAt(timestamp, timeframe, now, calendar.days)
-      : null;
+    publicActive && bar
+      ? publicCandleCloseAt(bar, timeframe, now)
+      : bankActive && timestamp !== undefined && calendar?.key === key
+        ? candleCloseAt(timestamp, timeframe, now, calendar.days)
+        : null;
   const countdown = closesAt ? formatCountdown(closesAt - now).replace("д", t("д")) : null;
   useLayoutEffect(() => {
     let attached: typeof controller.chart = null;
     const update = () => {
       const chart = controller.chart;
       if (!chart || chart.retired || attached === chart) return;
+      const source = chart.source;
+      if (source && (source.owner !== owner || source.uid !== uid || source.viewKey !== chartKey))
+        return;
       attached = chart;
       chart.setCandleCountdown?.(
         timestamp !== undefined && countdown ? { timestamp, text: countdown } : null
@@ -76,7 +104,16 @@ export function CandleCountdown({ drawingProjection }: { drawingProjection: Even
     drawingProjection.addEventListener("change", update);
     update();
     return () => drawingProjection.removeEventListener("change", update);
-  }, [controller, drawingProjection, timestamp, countdown, state.chartRevision]);
+  }, [
+    controller,
+    drawingProjection,
+    owner,
+    uid,
+    chartKey,
+    timestamp,
+    countdown,
+    state.chartRevision
+  ]);
   useEffect(() => () => controller.chart?.setCandleCountdown?.(null), [controller]);
   if (!closesAt || !countdown) return null;
   return (

@@ -10,7 +10,9 @@ import { beginKlinePan, freezeKlinePriceScale } from "./kline-price-scale.js";
 import { focusRange } from "./navigation.js";
 import { PendingChartView } from "./view-camera.js";
 import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
-import { stablePriceAxisWidth } from "./price-axis-layout.js";
+import { measurePriceAxisLabels } from "./price-axis-layout.js";
+import { attachKlinePriceAxisLayout } from "./kline-price-axis-layout.js";
+import { PRICE_LABEL_FONT } from "./last-price-label.js";
 import { chartPalette } from "../model/theme.js";
 import { klineLastPrice } from "./kline-last-price.js";
 import { klineAxisLabels } from "./kline-axis-labels.js";
@@ -23,7 +25,7 @@ import { calendarAxisDisplay } from "../i18n/calendar-axis.js";
 import { initializeKlineIndicators } from "./kline-indicators.js";
 import { attachVolumePaneLayout } from "./kline-pane-layout.js";
 import { attachKlineCanvasResize } from "./kline-canvas-resize.js";
-import { klineNavigation } from "./kline-navigation.js";
+import { fitInitialKlineRange, klineNavigation } from "./kline-navigation.js";
 import { UserCameraEvents } from "./camera-events.js";
 import {
   registerKlineDrawingIndicators,
@@ -48,18 +50,13 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   const camera = new UserCameraEvents(options);
   const instrumentUid = options.row.uid;
   let priceFormat = chartPriceFormat(options.row);
-  let priceHint = options.row.price;
   const { container, settings, timeframe, indicators } = options;
+  const fontSize = settings.scaleFontSize ?? 11;
   let data: Candle[] = [],
     dataReady = false,
     fittingLoaded = false;
   const pendingView = new PendingChartView();
   let pendingPriceRange: { from: number; to: number } | undefined;
-  let axisWidth = stablePriceAxisWidth(
-    options.row,
-    settings.scaleFontSize ?? 11,
-    container.clientWidth
-  );
   const palette = chartPalette(settings);
   const candleStyle = klineMainStyle(settings);
   const lastPrice = klineLastPrice(settings);
@@ -77,6 +74,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   const chart = init(container, {
     locale: intlLocale(options.locale),
     timezone: resolveTimeZone(options.timeZone),
+    decimalFoldThreshold: 101,
     customApi: { formatDate: klineDateFormatter(timeframe, options) },
     styles: {
       crosshair: {
@@ -107,18 +105,24 @@ export function makeKline(options: ChartOptions): ChartAdapter {
       xAxis: {
         axisLine: { color: palette.border },
         tickLine: { color: palette.border },
-        tickText: { color: palette.text, size: settings.scaleFontSize ?? 11 }
+        tickText: { color: palette.text, size: fontSize }
       },
       yAxis: {
-        size: axisWidth,
+        size: "auto",
         axisLine: { color: palette.border },
         tickLine: { color: palette.border },
-        tickText: { color: palette.text, size: settings.scaleFontSize ?? 11 }
+        tickText: { color: palette.text, size: fontSize, family: PRICE_LABEL_FONT }
       },
       separator: { color: palette.border, fill: true, activeBackgroundColor: palette.grid }
     }
   });
   if (!chart) throw new Error("Не удалось создать KLineChart.");
+  const priceAxis = attachKlinePriceAxisLayout(
+    chart,
+    container,
+    options.locale === "en" ? "Price scale width" : "Ширина шкалы цен",
+    () => camera.programmatic(paintFront)
+  );
   const stopAxisTouch = attachKlineAxisTouch(container, chart);
   const axisLabels = klineAxisLabels(
     chart,
@@ -130,7 +134,9 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     (timestamp) =>
       toPixel({ dataIndex: logicalForTime(data, timestamp, TIMEFRAMES[timeframe].ms) }).x ?? null,
     () => chart.getSize("candle_pane", DomPosition.Main) ?? { width: 0, height: 0 },
-    paintFront
+    paintFront,
+    measurePriceAxisLabels(container, fontSize),
+    priceAxis.reserve
   );
   const detachCalendarXAxis = attachCalendarXAxis(
     chart,
@@ -167,6 +173,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     if (!chart) return;
     const size = chart.getSize("candle_pane", DomPosition.Main);
     if (!size) return;
+    priceAxis.reposition();
+    if (data.length) priceAxis.refreshRange(priceFormat.precision, size.height);
     const dpr = devicePixelRatio || 1,
       width = Math.round(size.width * dpr),
       height = Math.round(size.height * dpr);
@@ -190,17 +198,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     options.paint(ctx, size.width, size.height, pointToPixel, "front");
   }
   const resize = new ResizeObserver(() => {
-    const width = stablePriceAxisWidth(
-      { ...options.row, price: priceHint },
-      settings.scaleFontSize ?? 11,
-      container.clientWidth,
-      priceFormat.precision
-    );
-    if (width !== axisWidth) {
-      axisWidth = width;
-      chart.setStyles({ yAxis: { size: axisWidth } });
-    }
     chart.resize();
+    priceAxis.refresh();
     volumeLayout.apply();
     technical?.apply();
     flushView();
@@ -239,8 +238,10 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     }
   }
   chart.subscribeAction(ActionType.OnDataReady, () => {
+    const loaded = dataReady;
     dataReady = data.length > 0 && chart.getDataList().length > 0;
     flushView();
+    if (!loaded) priceAxis.refresh();
     paintFront();
   });
   chart.subscribeAction(ActionType.OnZoom, () => {
@@ -266,7 +267,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   initializeKlineIndicators(chart, options, volumeLayout.height());
   bindKlineDrawingIndicators(chart, drawingContext);
   volumeLayout.apply();
-  const detachCanvasResize = attachKlineCanvasResize(chart, () => axisWidth);
+  const detachCanvasResize = attachKlineCanvasResize(chart, priceAxis.size, priceAxis.width);
   const navigation = klineNavigation(
     chart,
     () => data.length,
@@ -297,19 +298,12 @@ export function makeKline(options: ChartOptions): ChartAdapter {
       );
       const changed = next.precision !== priceFormat.precision;
       priceFormat = next;
-      priceHint = metadata.priceHint ?? priceHint;
       if (!changed) return;
       camera.programmatic(() => {
         chart.setPriceVolumePrecision(next.precision, 0);
         technical?.refreshNativeMetadata();
         // KLine 9.8 updates only its precision store; invalidate native labels via public API.
-        axisWidth = stablePriceAxisWidth(
-          { ...options.row, price: priceHint },
-          settings.scaleFontSize ?? 11,
-          container.clientWidth,
-          next.precision
-        );
-        chart.setStyles({ yAxis: { size: axisWidth } });
+        priceAxis.refresh(true);
         axisLabels.refresh();
       });
     },
@@ -322,15 +316,13 @@ export function makeKline(options: ChartOptions): ChartAdapter {
       model.reset(data, activeMtpPeriods(indicators));
       technical?.setData(data);
       chart.applyNewData(data);
-      if (fit) {
-        const count = data.filter(
-          (bar) => bar.timestamp >= Date.now() - options.rangeDays * 86400000
-        ).length;
-        chart.setBarSpace(
-          Math.max(0.2, Math.min(30, (container.clientWidth - 70) / Math.max(20, count)))
+      if (fit)
+        fitInitialKlineRange(
+          chart,
+          data,
+          options.rangeDays,
+          container.clientWidth - priceAxis.width()
         );
-        chart.scrollToRealTime();
-      }
       paintFront();
     },
     updateBar(bar) {
@@ -452,7 +444,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     plotSize() {
       const size = chart.getSize("candle_pane", DomPosition.Main);
       return {
-        width: size?.width ?? container.clientWidth - 65,
+        width: size?.width ?? container.clientWidth - priceAxis.width(),
         height: size?.height ?? container.clientHeight - 28
       };
     },
@@ -471,6 +463,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     },
     destroy() {
       stopAxisTouch();
+      priceAxis.dispose();
       stopFrontProjection();
       axisLabels.dispose();
       technical?.dispose();
@@ -491,7 +484,10 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     volumeLayout.ratio,
     volumeLayout.apply,
     detachCanvasResize.refresh,
-    paintFront
+    () => {
+      priceAxis.refresh();
+      paintFront();
+    }
   );
   technical.update(options.technicalIndicators ?? [], options.technicalPaneLayout);
   const stopFrontProjection = attachKlineFrontProjection(chart, paintFront, () => !live.retired);

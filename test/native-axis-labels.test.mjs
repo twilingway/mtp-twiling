@@ -17,33 +17,38 @@ const target = (context, width = 80, height = 500) => ({
   useMediaCoordinateSpace: (draw) => draw({ context, mediaSize: { width, height } })
 });
 
-test("composite price and countdown have one background with the price row at the exact anchor", () => {
+test("the compact two-row badge masks native tick text to the end of the price scale", () => {
   const { paintLastPriceLabel, matchingCountdown } = sourceModules()("charts/last-price-label.ts");
   const context = canvas();
-  const label = { y: 100.5, width: 80, height: 500, price: "105.125", countdown: "01:23:45", fill: "#123456", text: "#fff", fontSize: 11 };
+  const label = { y: 100.5, width: 80, height: 500, price: "105.125", countdown: "01:23:45", fill: "#123456", axisBackground: "#eee", text: "#fff", fontSize: 11 };
   paintLastPriceLabel(context, label);
-  assert.equal(context.rectangles.length, 1);
-  assert.deepEqual(context.rectangles[0], { x: 0, y: 92, width: 56, height: 34, color: "#123456" });
-  assert.deepEqual(context.texts.map(({text, y}) => ({text, y})), [{text:"105.125", y:100.5},{text:"01:23:45", y:117.5}]);
+  assert.deepEqual(context.rectangles, [
+    { x: 0, y: 92, width: 56, height: 34, color: "#123456" },
+    { x: 56, y: 92, width: 24, height: 34, color: "#eee" }
+  ]);
+  assert.deepEqual(context.texts.map(({text, x, y}) => ({text, x, y})), [
+    {text:"105.125", x:28, y:100.5},
+    {text:"01:23:45", x:28, y:117.5}
+  ]);
   assert.equal(matchingCountdown({ timestamp: candle.timestamp, text: "00:30" }, candle), "00:30");
   assert.equal(matchingCountdown({ timestamp: candle.timestamp - 1, text: "00:30" }, candle), null);
   for (const y of [-1, 501, NaN]) paintLastPriceLabel(context, {...label, y});
-  assert.equal(context.rectangles.length, 1, "offscreen labels cannot pin a stale price to the visible axis");
+  assert.equal(context.rectangles.length, 2, "offscreen labels cannot pin a stale price to the visible axis");
 });
 
 test("fractional native price coordinates remain exact while the shared background clips at the pane edge", () => {
   const { paintLastPriceLabel } = sourceModules()("charts/last-price-label.ts");
   for (const y of [100.2, 0.2]) {
     const context = canvas();
-    paintLastPriceLabel(context, { y, width: 80, height: 500, price: "105.125", countdown: "00:30", fill: "#123456", text: "#fff", fontSize: 11 });
+    paintLastPriceLabel(context, { y, width: 80, height: 500, price: "105.125", countdown: "00:30", fill: "#123456", axisBackground: "#eee", text: "#fff", fontSize: 11 });
     assert.equal(context.texts[0].y, y);
     assert.equal(context.texts[1].y, y + 17);
-    assert.equal(context.rectangles.length, 1);
+    assert.equal(context.rectangles.length, 2);
     assert.equal(context.rectangles[0].y, Math.round(y - 8.5));
     if (y < 8.5) assert.ok(context.rectangles[0].y < 0, "the background is clipped instead of shifting the price anchor");
   }
   const outside = canvas();
-  paintLastPriceLabel(outside, { y: -0.2, width: 80, height: 500, price: "105.125", countdown: "00:30", fill: "#123456", text: "#fff", fontSize: 11 });
+  paintLastPriceLabel(outside, { y: -0.2, width: 80, height: 500, price: "105.125", countdown: "00:30", fill: "#123456", axisBackground: "#eee", text: "#fff", fontSize: 11 });
   assert.equal(outside.rectangles.length, 0);
   assert.equal(outside.texts.length, 0);
 });
@@ -60,7 +65,7 @@ test("Lightweight uses the current native transform without timer updates and re
     },
     removePriceLine: (line) => lines.delete(line)
   };
-  const axes = lightweightAxisLabels(series, {theme:"dark"}, () => bars,
+  const axes = lightweightAxisLabels(series, {theme:"dark",background:"#141414"}, () => bars,
     () => ({precision:3,minMove:0.005}), (point) => ({x:100,y:series.priceToCoordinate(point.value)}),
     () => 100, () => ({width:800,height:500}));
   axes.primitive.attached({requestUpdate:()=>requests++});
@@ -79,8 +84,9 @@ test("Lightweight uses the current native transform without timer updates and re
   const first = draw();
   scale=1.5;offset=30;
   const second = draw();
-  assert.equal(first.rectangles.length,1);
-  assert.equal(second.rectangles.length,1);
+  assert.equal(first.rectangles.length,2);
+  assert.equal(second.rectangles.length,2);
+  assert.equal(second.rectangles[1].color,"#141414");
   assert.ok(Math.abs(second.texts[0].y-series.priceToCoordinate(candle.close))<=0.5);
   assert.notEqual(first.texts[0].y,second.texts[0].y);
   assert.deepEqual(second.texts.map(x=>x.text),["105.125","00:30"]);
@@ -142,7 +148,8 @@ test("KLine draws both price rows and line at the same native coordinate; timer 
     const [label]=template.createYAxisFigures(params);
     const context=canvas();
     f.figures.get(label.type).draw(context,label.attrs);
-    assert.equal(context.rectangles.length,1);
+    assert.equal(context.rectangles.length,2);
+    assert.equal(context.rectangles[1].color,"#000000");
     assert.equal(context.texts[0].y,y);
     assert.equal(context.texts[1].y,y+17);
     assert.equal(line.attrs.coordinates[0].y,y);

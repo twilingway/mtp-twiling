@@ -113,10 +113,18 @@ export class BybitProtocol {
         const item = record(value);
         if (item.interval !== native || typeof item.confirm !== "boolean")
           throw new BybitError("protocol", "Bybit kline interval/confirm mismatch");
-        return normaliseCandle(
+        const candle = normaliseCandle(
           [item.start, item.open, item.high, item.low, item.close, item.volume, item.turnover],
           item.confirm
         );
+        const end = epochMs(item.end);
+        // Bybit reports the last millisecond inside the candle.
+        if (end !== null && end >= candle.timestamp) {
+          const closesAt = end + 1;
+          if (Number.isSafeInteger(closesAt) && Number.isFinite(new Date(closesAt).getTime()))
+            candle.closesAt = closesAt;
+        }
+        return candle;
       });
       this.timestamps.set(topic, timestamp);
       return {

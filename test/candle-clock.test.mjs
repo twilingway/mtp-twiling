@@ -54,6 +54,49 @@ function sources(overrides = {}) {
 const ms = (text) => Date.parse(text);
 const at = (date, time) => ms(`${date}T${time}:00Z`);
 const model = sources().load("model/candle-clock.ts");
+
+test("public candles use exclusive venue closes and reject confirmed, stale and unknown periods", () => {
+  const timestamp = at("2026-12-01", "10:15"),
+    now = timestamp + 30_000,
+    closesAt = timestamp + 60_000;
+  assert.equal(model.publicCandleCloseAt({ timestamp }, "1m", now), closesAt);
+  assert.equal(model.publicCandleCloseAt({ timestamp, confirmed: false }, "1m", now), closesAt);
+  assert.equal(model.publicCandleCloseAt({ timestamp, confirmed: true, closesAt }, "1m", now), null);
+  assert.equal(model.publicCandleCloseAt({ timestamp, closesAt }, "1m", closesAt), null);
+  assert.equal(model.publicCandleCloseAt({ timestamp, closesAt }, "1m", timestamp - 1), null);
+  assert.equal(model.publicCandleCloseAt({ timestamp }, "2m", now), null);
+  assert.equal(model.publicCandleCloseAt({ timestamp: timestamp + 1 }, "1m", now), null);
+  assert.equal(model.publicCandleCloseAt({ timestamp, closesAt: now + 1 }, "1m", now), now + 1);
+});
+
+test("public daily, weekly and monthly closes use UTC venue boundaries", () => {
+  for (const [timeframe, start, end] of [
+    ["1d", "2026-12-01", "2026-12-02"],
+    ["1w", "2026-11-30", "2026-12-07"],
+    ["1M", "2024-02-01", "2024-03-01"],
+    ["1M", "2026-12-01", "2027-01-01"]
+  ]) {
+    const timestamp = at(start, "00:00"),
+      closesAt = at(end, "00:00");
+    assert.equal(model.publicCandleCloseAt({ timestamp }, timeframe, closesAt - 1), closesAt);
+    assert.equal(model.publicCandleCloseAt({ timestamp }, timeframe, closesAt), null);
+  }
+});
+
+test("deduplication and same-price ticks retain authoritative close metadata", () => {
+  const { mergeCandles, updateCandleList } = sources().load("model/history-codec.ts");
+  const timestamp = at("2026-12-01", "10:15"),
+    closesAt = timestamp + 60_000;
+  const ohlcv = { timestamp, open: 100, high: 102, low: 99, close: 101, volume: 5 };
+  const partial = { ...ohlcv, closesAt, confirmed: false };
+  const closed = { ...ohlcv, confirmed: true };
+  const merged = mergeCandles([partial], [closed], [ohlcv]).at(-1);
+  assert.deepEqual({ ...merged }, { ...closed, closesAt });
+  assert.deepEqual(updateCandleList([partial], closed).at(-1), merged);
+  assert.deepEqual(updateCandleList([merged], partial).at(-1), merged);
+  assert.equal(model.publicCandleCloseAt(merged, "1m", timestamp + 1000), null);
+});
+
 function day(
   date,
   periods = [
