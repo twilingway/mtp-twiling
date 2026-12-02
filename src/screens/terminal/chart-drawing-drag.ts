@@ -9,7 +9,13 @@ import { annotationMeasureText } from "../../model/drawing-annotation-measure.js
 import type { DrawingEditTarget } from "../../model/drawing-control-types.js";
 import type { DrawingDataContext } from "../../model/drawing-study-geometry.js";
 import type { ChartAdapter } from "../../charts/adapter.js";
-import type { Drawing, DrawingDraft, DrawingPoint, PixelPoint } from "../../model/types.js";
+import type {
+  ChartEngine,
+  Drawing,
+  DrawingDraft,
+  DrawingPoint,
+  PixelPoint
+} from "../../model/types.js";
 
 export function annotationScreenSettings(
   drawing: DrawingDraft,
@@ -55,7 +61,8 @@ export function dragChartDrawing(
   chart: ChartAdapter,
   drawingPoint: (pixel: PixelPoint, temporary: boolean) => DrawingPoint | null,
   step: number | null,
-  market?: DrawingDataContext
+  market?: DrawingDataContext,
+  engine?: ChartEngine
 ): Drawing | null {
   if (![pixel.x, pixel.y, active.start.x, active.start.y].every(Number.isFinite)) return null;
   // Returning to the gesture origin restores its exact persisted representation.
@@ -94,6 +101,7 @@ export function dragChartDrawing(
       height: size.height,
       measureText: annotationMeasureText,
       priceStep: step,
+      ...(engine === "kline" ? { pixelTolerance: 0.75 } : {}),
       ...(market ? { market } : {})
     });
     if (solved !== undefined) {

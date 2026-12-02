@@ -98,6 +98,8 @@ export interface DrawingControlEditInput {
   currentPixel: PixelPoint;
   snappedPoint: DrawingPoint | null;
   projection: DrawingControlProjection;
+  /** Optional finite, nonnegative projection tolerance in CSS pixels; omitted uses family default. */
+  pixelTolerance?: number;
   priceStep?: number | null;
   market?: DrawingDataContext;
 }

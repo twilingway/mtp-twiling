@@ -9,7 +9,7 @@ interface Sample {
   residual: number;
   points: Triple;
 }
-const tolerance = 1e-3;
+const continuousTolerance = 1e-3;
 
 /** Solve only a price delta. Every trial is derived from the gesture's original anchors. */
 export function editChannelMidpoint(
@@ -18,12 +18,21 @@ export function editChannelMidpoint(
   index: 0 | 1,
   pointer: DrawingPoint
 ): Triple | null {
+  const tolerance = input.pixelTolerance ?? continuousTolerance;
+  if (!Number.isFinite(tolerance) || tolerance < 0) return null;
+  // Only an explicit backend policy permits accepting a quantized projection plateau.
+  const quantized = tolerance > continuousTolerance;
   const [a, b, c] = input.original.points as Triple;
   const [one, two, upper] = model.corners;
   if (Math.abs(two.x - one.x) <= 1e-10) return [a, b, c];
   const pixel = input.projection.pointToPixel(pointer);
   if (!finiteChannelPixel(pixel)) return null;
   const project = (point: DrawingPoint) => input.projection.pointToPixel(point);
+  const tracked: { best: Sample | null } = { best: null };
+  const accepted = () =>
+    tracked.best && Math.abs(tracked.best.residual) <= tolerance ? tracked.best.points : null;
+  const converged = (sample: Sample) =>
+    Math.abs(sample.residual) <= (quantized ? 1e-10 : tolerance);
   const evaluate = (delta: number): Sample | null => {
     if (!Number.isFinite(delta)) return null;
     const points: Triple =
@@ -38,17 +47,40 @@ export function editChannelMidpoint(
     if (Math.abs(right.x - left.x) <= 1e-10) return null;
     const y = left.y + ((right.y - left.y) * (pixel.x - left.x)) / (right.x - left.x);
     const residual = y - pixel.y;
-    return Number.isFinite(residual) ? { delta, residual, points } : null;
+    if (!Number.isFinite(residual)) return null;
+    const sample = { delta, residual, points };
+    const best = tracked.best;
+    if (
+      !best ||
+      Math.abs(residual) < Math.abs(best.residual) ||
+      (Math.abs(residual) === Math.abs(best.residual) && Math.abs(delta) < Math.abs(best.delta))
+    )
+      tracked.best = sample;
+    return sample;
   };
   const initial = evaluate(0);
   if (!initial) return null;
   if (Math.abs(initial.residual) <= 1e-10) return [a, b, c];
+  if (quantized) {
+    const left = model.pixels[index === 0 ? 2 : 0],
+      right = model.pixels[index === 0 ? 3 : 1];
+    const raw = input.currentPixel;
+    const rawY = left.y + ((right.y - left.y) * (raw.x - left.x)) / (right.x - left.x);
+    // Returning to the original stroke is unchanged even if the SDK's inverse→project
+    // round-trip rounds that same half-pixel position to an adjacent integer.
+    if (
+      Math.abs(rawY - raw.y) <= 1e-10 &&
+      Math.abs(pixel.y - raw.y) <= tolerance &&
+      Math.abs(pixel.x - raw.x) <= tolerance
+    )
+      return [a, b, c];
+  }
   const at = model.domain.toDomain(pointer);
   const baseline = one.y + ((two.y - one.y) * (at.x - one.x)) / (two.x - one.x);
   // This is the exact source delta on linear scales; nonlinear projections refine it below.
   const hint = pointer.value - baseline - (index === 0 ? upper.y - one.y : 0);
   const hinted = evaluate(hint);
-  if (hinted && Math.abs(hinted.residual) <= tolerance) return hinted.points;
+  if (hinted && converged(hinted)) return accepted();
   const oppositeSigns = (first: Sample, second: Sample) =>
     Math.sign(first.residual) !== Math.sign(second.residual);
   let bracket: [Sample, Sample] | null =
@@ -76,7 +108,7 @@ export function editChannelMidpoint(
         else invalidUpper = delta;
         continue;
       }
-      if (Math.abs(sample.residual) <= tolerance) return sample.points;
+      if (converged(sample)) return accepted();
       if (oppositeSigns(initial, sample)) {
         bracket = [initial, sample];
         break;
@@ -86,14 +118,14 @@ export function editChannelMidpoint(
     }
     step *= 2;
   }
-  if (!bracket) return null;
+  if (!bracket) return accepted();
   let [from, to] = bracket;
   for (let iteration = 0; iteration < 48; iteration++) {
     const sample = evaluate((from.delta + to.delta) / 2);
     if (!sample) return null;
-    if (Math.abs(sample.residual) <= tolerance) return sample.points;
+    if (converged(sample)) return accepted();
     if (oppositeSigns(from, sample)) to = sample;
     else from = sample;
   }
-  return null;
+  return accepted();
 }

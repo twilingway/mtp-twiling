@@ -170,3 +170,95 @@ test("both midpoint out-and-back operations return original despite a different 
     assert.deepEqual(original, before);
   }
 });
+
+for (const kind of ["linear", "log"]) {
+  test(`rounded ${kind} projection edits both mids within explicit KLine tolerance and restores original`, () => {
+    const rawProject = ({ timestamp, value }) => {
+      if (kind === "log" && value <= 0) return null;
+      return { x: timestamp, y: kind === "linear" ? 600 - value : 600 - 50 * Math.log(value) };
+    };
+    const unproject = (x, y) => point(x, kind === "linear" ? 600 - y : Math.exp((600 - y) / 50));
+    const rounded = (p) => {
+      const pixel = rawProject(p);
+      return pixel ? { x: Math.round(pixel.x), y: Math.round(pixel.y) } : null;
+    };
+    // Linear uses the native mobile repro placements. Log keeps the same A/B and a
+    // positive-domain width witness; its raw price-offset contour must remain projectable.
+    // Both projections round both axes, as the affected SDK does.
+    const original = {
+      id: "kline-native-mid",
+      name: "parallelChannel",
+      points: [
+        unproject(40, 260),
+        unproject(190, 215),
+        unproject(80, kind === "linear" ? 400 : 200)
+      ]
+    };
+    const before = structuredClone(original),
+      initial = channelConstruction(original, rounded);
+    for (const index of [0, 1]) {
+      for (const [dx, dy] of [
+        [22, 15],
+        [0, 35]
+      ]) {
+        const currentPixel = {
+          x: initial.midpoints[index].x + dx,
+          y: initial.midpoints[index].y + dy
+        };
+        const input = {
+          original,
+          width: 390,
+          height: 800,
+          pixelTolerance: 0.75,
+          target: { kind: "derived", tool: "parallelChannel", role: "midpoint", index },
+          startPixel: initial.midpoints[index],
+          currentPixel,
+          snappedPoint: unproject(currentPixel.x, currentPixel.y),
+          projection: { pointToPixel: rounded, pixelToPoint: unproject }
+        };
+        const next = editChannelDrawingControl(input);
+        assert.ok(next && next !== original, `${kind} midpoint ${index} must move`);
+        const updated = channelConstruction(next, rounded),
+          targetPixel = rounded(input.snappedPoint);
+        near(edgeAt(updated, index, targetPixel.x), targetPixel.y, 0.75);
+        near(edgeAt(updated, index, currentPixel.x), currentPixel.y, 1);
+        if (dx === 0) near(updated.midpoints[index].y, currentPixel.y, 1);
+        if (index === 0) assert.deepEqual(next.points.slice(0, 2), original.points.slice(0, 2));
+        else assert.deepEqual(next.points[2], original.points[2]);
+
+        const back = {
+          x: initial.midpoints[index].x + 22,
+          y: edgeAt(initial, index, initial.midpoints[index].x + 22)
+        };
+        assert.equal(
+          editChannelDrawingControl({
+            ...input,
+            currentPixel: back,
+            snappedPoint: unproject(back.x, back.y)
+          }),
+          original
+        );
+      }
+    }
+    assert.deepEqual(original, before);
+    if (kind === "linear") {
+      const index = 1,
+        currentPixel = { x: initial.midpoints[index].x + 22, y: initial.midpoints[index].y + 15 };
+      const strict = editChannelDrawingControl({
+        original,
+        width: 390,
+        height: 800,
+        target: { kind: "derived", tool: "parallelChannel", role: "midpoint", index },
+        startPixel: initial.midpoints[index],
+        currentPixel,
+        snappedPoint: unproject(currentPixel.x, currentPixel.y),
+        projection: { pointToPixel: rounded, pixelToPoint: unproject }
+      });
+      assert.equal(
+        strict,
+        null,
+        "default precision remains strict; rounded SDK tolerance is opt-in"
+      );
+    }
+  });
+}

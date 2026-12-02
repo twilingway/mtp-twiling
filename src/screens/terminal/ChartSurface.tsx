@@ -258,7 +258,8 @@ export function ChartGestures({
       chart,
       drawingPoint,
       step,
-      drawingMarketContext(controller)
+      drawingMarketContext(controller),
+      current.preferences.engine
     );
     if (isDrawing(candidate))
       controller.editing.previewGesture(

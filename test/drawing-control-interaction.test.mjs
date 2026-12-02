@@ -500,3 +500,19 @@ test("emoji size and rotation retain the actual pointer radius and angle despite
     assert.deepEqual(result, expected);
   }
 });
+
+test("KLine context supplies 0.75 CSS-pixel projection precision while continuous and legacy engines omit it", () => {
+  for (const engine of ["kline", "tradingview", undefined]) {
+    let input;
+    const drag = withSolver((value) => {
+      input = value;
+      return { ...value.original, title: "Precision context" };
+    });
+    const active = gesture();
+    drag(active, { x: 120, y: 130 }, chart, pointerPoint, 0.5, undefined, engine);
+    if (engine === "kline") assert.equal(input.pixelTolerance, 0.75);
+    else assert.equal(Object.hasOwn(input, "pixelTolerance"), false);
+    assert.equal(input.priceStep, 0.5);
+    assert.deepEqual(input.snappedPoint, { timestamp: 120, value: 130 });
+  }
+});
