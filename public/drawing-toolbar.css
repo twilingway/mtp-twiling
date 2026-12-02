@@ -558,5 +558,7 @@ html[data-theme] #drawing-toolbar-menu .drawing-menu-favorite.selected[aria-pres
   padding: 3px 8px;
   font-size: 12px;
   line-height: 1.4;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
