@@ -520,31 +520,10 @@ html[data-theme] #drawing-toolbar-menu .drawing-menu-favorite.selected[aria-pres
   }
 }
 .favorite-drawing-widget {
-  position: fixed;
   z-index: 145;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: max-content;
-  max-width: calc(100vw - 12px);
-  padding: 3px;
-  border: 1px solid var(--control-line, #363a45);
-  border-radius: 8px;
-  color: var(--text, #d1d4dc);
-  background: var(--surface, #1e222d);
-  box-shadow: 0 3px 14px #0006;
   user-select: none;
 }
 .favorite-drawing-widget button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  padding: 3px;
-  border: 0;
-  border-radius: 4px;
   background: transparent;
   color: inherit;
 }
@@ -559,28 +538,18 @@ html[data-theme] #drawing-toolbar-menu .drawing-menu-favorite.selected[aria-pres
   color: var(--accent, #5685ff);
   background: var(--accent-surface, #5685ff20);
 }
-.favorite-drawing-widget svg {
-  width: 24px;
-  height: 24px;
-  pointer-events: none;
-}
-.favorite-drawing-widget .favorite-drawing-handle {
-  flex-basis: 22px;
-  width: 22px;
-  cursor: grab;
-  touch-action: none;
-  color: var(--muted, #9598a1);
-}
-.favorite-drawing-handle:active {
-  cursor: grabbing;
-}
 .favorite-drawing-items {
   display: flex;
+  align-items: center;
   min-width: 0;
+  gap: 1px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   touch-action: pan-x;
+}
+.favorite-drawing-items::-webkit-scrollbar {
+  display: none;
 }
 .favorite-drawing-empty {
   display: block;
@@ -590,22 +559,4 @@ html[data-theme] #drawing-toolbar-menu .drawing-menu-favorite.selected[aria-pres
   font-size: 12px;
   line-height: 1.4;
   white-space: normal;
-}
-.favorite-drawing-widget .favorite-drawing-close {
-  flex-basis: 24px;
-  width: 24px;
-}
-.favorite-drawing-close svg {
-  width: 18px;
-  height: 18px;
-}
-.favorite-drawing-widget[data-mobile] button {
-  flex-basis: 40px;
-  width: 40px;
-  height: 40px;
-}
-.favorite-drawing-widget[data-mobile] .favorite-drawing-handle,
-.favorite-drawing-widget[data-mobile] .favorite-drawing-close {
-  flex-basis: 28px;
-  width: 28px;
 }
