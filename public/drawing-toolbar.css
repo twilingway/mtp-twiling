@@ -13,7 +13,7 @@
   }
 }
 .drawing-toolbar {
-  --drawing-arrow-width: 14px;
+  --drawing-arrow-width: 11px;
   --drawing-tool-highlight: 30px;
   --drawing-tool-highlight-height: 32px;
   --drawing-arrow-highlight: 10px;
@@ -97,15 +97,26 @@
   min-height: 36px;
   border-radius: 0 4px 4px 0;
 }
+.drawing-tool-split > .drawing-tool-arrow {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--drawing-arrow-width);
+  opacity: 0;
+  pointer-events: none;
+}
+.drawing-tool-split:hover > .drawing-tool-arrow,
+.drawing-tool-split:has(:focus-visible) > .drawing-tool-arrow,
+.drawing-tool-split > .drawing-tool-arrow[aria-expanded="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
 .drawing-tool-arrow > .drawing-chevron {
   width: 10px;
   height: 12px;
   flex-basis: 10px;
 }
 @media (hover: hover) {
-  .drawing-tool-split:not(:hover, :focus-within) .drawing-tool-arrow[aria-expanded="false"] svg {
-    opacity: 0.55;
-  }
   .drawing-toolbar :is(.tool, .drawing-tool-arrow):hover:not(:disabled)::before {
     background: var(--surface-hover);
     border-color: var(--control-line);
