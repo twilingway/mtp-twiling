@@ -55,10 +55,17 @@
   outline-offset: -2px;
 }
 .mobile-object-widget select {
+  appearance: none;
+  box-sizing: border-box;
   width: 44px;
   padding: 0 2px;
+  text-align: center;
+  text-align-last: center;
   color: inherit;
   background: var(--surface-input, #181c26);
+}
+html[data-theme] .mobile-object-widget select {
+  background-image: none;
 }
 .mobile-object-handle {
   cursor: grab;
