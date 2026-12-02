@@ -218,7 +218,7 @@ test("image native hold does not open a menu; real mouse right-click still does"
   assert.ok(selected.includes("image"));
 });
 
-test("ChartSurface preserves the editing owner when a second finger moves, releases or cancels", () => {
+test("ChartSurface preserves drawing ownership and routes Ctrl marquee before camera while retaining Ctrl clone", () => {
   const state = {
     owner: "owner",
     activeTool: null,
@@ -235,6 +235,7 @@ test("ChartSurface preserves the editing owner when a second finger moves, relea
     ],
     preferences: {
       engine: "lightweight",
+      timeframe: "1d",
       technicalIndicators: [],
       indicators: {},
       chartSettings: {}
@@ -245,6 +246,7 @@ test("ChartSurface preserves the editing owner when a second finger moves, relea
     cancellations = 0;
   const finished = [];
   const created = [];
+  const cameraCalls = [];
   let drawingInput;
   const { registerDrawingCompletion, finishEditorDrawing } = load(
     "screens/terminal/drawing-input-completion.ts"
@@ -266,6 +268,10 @@ test("ChartSurface preserves the editing owner when a second finger moves, relea
     },
     selectObject: (id) => {
       state.selectedObject = id;
+    },
+    selectObjects: (ids) => {
+      state.selectedObjects = ids;
+      state.selectedObject = ids.length === 1 ? ids[0] : null;
     },
     editing: {
       beginGesture: () => ++begins,
@@ -305,6 +311,12 @@ test("ChartSurface preserves the editing owner when a second finger moves, relea
     "../../model/selected-instrument.js": { selectedMarketRow: () => null },
     "../../charts/navigation.js": load("charts/navigation.ts"),
     "./chart-lifecycle.js": {},
+    "./ChartCanvas.js": {},
+    "./visible-drawings.js": load("screens/terminal/visible-drawings.ts"),
+    "./chart-native-pan.js": load("screens/terminal/chart-native-pan.ts"),
+    "./chart-drawing-selection-bridge.js": load(
+      "screens/terminal/chart-drawing-selection-bridge.ts"
+    ),
     "./chart-drawing-drag.js": load("screens/terminal/chart-drawing-drag.ts"),
     "./drawings/AnnotationInlineEditor.js": {},
     "./drawings/annotation-edit-policy.js": load(
@@ -313,7 +325,13 @@ test("ChartSurface preserves the editing owner when a second finger moves, relea
     "./context.js": { useTerminal: () => ({ controller, state }) },
     "../../model/intervals/drawing-visibility.js": { drawingVisibleOnInterval: () => true },
     "../../model/technical-indicator-layout.js": { technicalIndicatorGroups: () => [] },
-    "./camera-input.js": { useCameraInput: () => ({ down: noop, move: noop, up: noop }) },
+    "./camera-input.js": {
+      useCameraInput: () => ({
+        down: () => cameraCalls.push("down"),
+        move: () => cameraCalls.push("move"),
+        up: () => cameraCalls.push("up")
+      })
+    },
     "./drawing-settings-preview.js": { drawingRenderList: (current) => current.drawings },
     "./ChartMeasurement.js": {},
     "./chart-measurement-input.js": {
@@ -466,4 +484,42 @@ test("ChartSurface preserves the editing owner when a second finger moves, relea
   surface.props.onPointerUpCapture(event(1, 200));
   assert.equal(created.length, committed, "lost explicit brush capture never commits");
   assert.deepEqual(finished, [1], "cancelled drafts do not add editing history");
+  state.activeTool = null;
+  const camerasBefore = cameraCalls.length,
+    gesturesBefore = begins;
+  const marquee = (x, y) => ({
+    ...event(1, x),
+    clientY: y,
+    pointerType: "mouse",
+    ctrlKey: true,
+    buttons: 1
+  });
+  surface.props.onPointerDownCapture(marquee(50, 50));
+  surface.props.onPointerMoveCapture(marquee(250, 150));
+  surface.props.onPointerUpCapture(marquee(250, 150));
+  assert.deepEqual(state.selectedObjects, ["line"]);
+  assert.equal(
+    cameraCalls.length,
+    camerasBefore,
+    "marquee must never reach camera interaction tracking"
+  );
+  assert.equal(begins, gesturesBefore, "marquee cannot start an object mutation");
+  surface.props.onPointerDownCapture(marquee(150, 100));
+  surface.props.onPointerMoveCapture(marquee(175, 110));
+  surface.props.onPointerUpCapture(marquee(175, 110));
+  assert.equal(
+    begins,
+    gesturesBefore + 1,
+    "Ctrl press on the actual line still begins clone gesture"
+  );
+  const plain = (x, y) => ({ ...marquee(x, y), ctrlKey: false });
+  const nativeBefore = cameraCalls.length;
+  surface.props.onPointerDownCapture(plain(50, 50));
+  surface.props.onPointerMoveCapture(plain(60, 55));
+  surface.props.onPointerUpCapture(plain(60, 55));
+  assert.deepEqual(
+    cameraCalls.slice(nativeBefore),
+    ["down", "move", "up"],
+    "plain empty drag remains native pan"
+  );
 });

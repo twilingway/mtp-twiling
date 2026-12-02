@@ -3,7 +3,7 @@ import type { ISeriesPrimitive, Logical, Time, UTCTimestamp } from "lightweight-
 import { MtpModel, activeMtpPeriods, lightweightMtp } from "../model/mtp.js";
 import { TIMEFRAMES } from "../model/history-codec.js";
 import type { Candle, ChartView, DrawingPoint } from "../model/types.js";
-import { logicalForTime, timeForLogical } from "./adapter.js";
+import { logicalForTime } from "./adapter.js";
 import { chartPriceFormat, lightweightPriceFormat } from "./price-format.js";
 import type { ChartAdapter, ChartOptions } from "./adapter.js";
 import { PendingChartView } from "./view-camera.js";
@@ -20,6 +20,7 @@ import { lightweightLegacy } from "./lightweight-legacy.js";
 import { observeLightweightTouchScroll } from "./workspace-touch.js";
 import { lightweightTechnical } from "./lightweight-technical.js";
 import { lightweightDrawingX } from "./lightweight-drawing-projection.js";
+import { createDrawingInverse } from "./drawing-inverse-projection.js";
 import { lightweightBarTime as time, lightweightMainSeries } from "./lightweight-main-series.js";
 import { lightweightLoadedFit } from "./lightweight-loaded-fit.js";
 import { lightweightLink } from "./lightweight-link.js";
@@ -453,15 +454,13 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       scale.applyOptions({ autoScale: false });
       scale.setVisibleRange(range);
     },
-    pixelToPoint(x, y) {
-      const price = technical.metrics()[0];
-      if (!price || x < 0 || x > price.width || y < 0 || y > price.height) return null;
-      const index = chart.timeScale().coordinateToLogical(x),
-        value = series.coordinateToPrice(y);
-      if (index == null || value == null) return null;
-      const timestamp = timeForLogical(data, index, TIMEFRAMES[timeframe].ms);
-      return timestamp == null ? null : { timestamp, value };
-    },
+    pixelToPoint: createDrawingInverse(
+      () => data,
+      TIMEFRAMES[timeframe].ms,
+      () => technical.metrics()[0],
+      (x, y) => [chart.timeScale().coordinateToLogical(x), series.coordinateToPrice(y)],
+      (index) => chart.timeScale().logicalToCoordinate(index as Logical)
+    ),
     plotSize: () => ({
       width: chart.timeScale().width(),
       height: technical.metrics()[0]?.height ?? container.clientHeight - 28

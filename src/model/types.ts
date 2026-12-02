@@ -142,7 +142,20 @@ export type DrawingTool =
   | "quadraticCurve"
   | "cubicCurve"
   | "fibonacciLine"
-  | "fibonacciExtension";
+  | "fibonacciExtension"
+  | "fibonacciChannel"
+  | "fibonacciTimeZone"
+  | "fibonacciSpeedResistanceFan"
+  | "fibonacciTrendTime"
+  | "fibonacciCircles"
+  | "fibonacciSpiral"
+  | "fibonacciSpeedResistanceArcs"
+  | "fibonacciWedge"
+  | "pitchfan"
+  | "gannBox"
+  | "gannFixedSquare"
+  | "gannSquare"
+  | "gannFan";
 export type AnnotationTool =
   | "text"
   | "note"
@@ -258,6 +271,15 @@ export type DrawingShape =
         | "straightLine"
         | "rectangle"
         | "fibonacciLine"
+        | "fibonacciTimeZone"
+        | "fibonacciSpeedResistanceFan"
+        | "fibonacciCircles"
+        | "fibonacciSpiral"
+        | "fibonacciSpeedResistanceArcs"
+        | "gannBox"
+        | "gannFixedSquare"
+        | "gannSquare"
+        | "gannFan"
         | "circle"
         | "ellipse"
         | "arrow"
@@ -268,7 +290,16 @@ export type DrawingShape =
       points: [DrawingPoint, DrawingPoint];
     }
   | {
-      name: "fibonacciExtension" | "rotatedRectangle" | "triangle" | "arc" | "quadraticCurve";
+      name:
+        | "fibonacciExtension"
+        | "fibonacciChannel"
+        | "fibonacciTrendTime"
+        | "fibonacciWedge"
+        | "pitchfan"
+        | "rotatedRectangle"
+        | "triangle"
+        | "arc"
+        | "quadraticCurve";
       points: [DrawingPoint, DrawingPoint, DrawingPoint];
     }
   | {

@@ -7,7 +7,12 @@ import {
   pointInShape
 } from "./drawing-shape-geometry.js";
 import type { ShapeGeometry } from "./drawing-shape-geometry.js";
-import { drawingHandleIndices, isGeometricTool } from "./drawing-tool-policy.js";
+import { drawingHandleIndices, isAnalyticalTool, isGeometricTool } from "./drawing-tool-policy.js";
+import {
+  analyticalDefaultLevels,
+  drawingAnalysisGeometry,
+  type AnalysisGeometry
+} from "./drawing-analysis-geometry.js";
 import { annotationDefaults, isAnnotationTool } from "./drawing-annotation.js";
 import { annotationContains, annotationLayout } from "./drawing-annotation-layout.js";
 import { annotationPolygonContains } from "./drawing-annotation-outline.js";
@@ -58,7 +63,20 @@ export const TOOL_NAMES: Record<DrawingTool, string> = {
   quadraticCurve: "Кривая",
   cubicCurve: "Двойная кривая",
   fibonacciLine: "Коррекция Фибоначчи",
-  fibonacciExtension: "Расширение Фибоначчи по тренду"
+  fibonacciExtension: "Расширение Фибоначчи по тренду",
+  fibonacciChannel: "Каналы Фибоначчи",
+  fibonacciTimeZone: "Периоды времени Фибоначчи",
+  fibonacciSpeedResistanceFan: "Веерные линии сопротивления Фибоначчи",
+  fibonacciTrendTime: "Периоды Фибоначчи по тренду",
+  fibonacciCircles: "Окружности Фибоначчи",
+  fibonacciSpiral: "Спираль Фибоначчи",
+  fibonacciSpeedResistanceArcs: "Дуги сопротивления Фибоначчи",
+  fibonacciWedge: "Клин Фибоначчи",
+  pitchfan: "Наклонный веер",
+  gannBox: "Коробка Ганна",
+  gannFixedSquare: "Фиксированный Квадрат Ганна",
+  gannSquare: "Квадрат Ганна",
+  gannFan: "Веер Ганна"
 };
 export const DEFAULT_LEVELS = [
   -1, -0.75, -0.5, -0.25, 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618, 2, 2.618
@@ -123,6 +141,7 @@ export function drawingHasLineText(name: DrawingTool): boolean {
   return (
     name !== "rectangle" &&
     !isGeometricTool(name) &&
+    !isAnalyticalTool(name) &&
     !isAnnotationTool(name) &&
     !name.startsWith("fibonacci")
   );
@@ -151,7 +170,7 @@ export function drawingStyle(d: {
     reverse: false,
     labels: true,
     prices: true,
-    levels: DEFAULT_LEVELS,
+    levels: d.name && isAnalyticalTool(d.name) ? analyticalDefaultLevels(d.name) : DEFAULT_LEVELS,
     labelSide: "left",
     labelVertical: "middle",
     labelFormat: "value",
@@ -229,6 +248,7 @@ interface BaseGeometry {
   lines: [PixelPoint, PixelPoint][];
   rectangle?: DrawingRectangle;
   shape?: ShapeGeometry;
+  analysis?: AnalysisGeometry;
   annotation?: AnnotationLayout;
 }
 export interface FibGeometry extends BaseGeometry {
@@ -289,6 +309,10 @@ export function drawingGeometry(
     if (!b) return { points, style, lines: [] };
     const rectangle = rectangleBounds(a, b);
     return { points, style, rectangle, lines: rectangleEdges(rectangle) };
+  }
+  if (isAnalyticalTool(d.name)) {
+    const analysis = drawingAnalysisGeometry(d.name, points, width, height, style);
+    return analysis ? { points, style, analysis, shape: analysis, lines: analysis.lines } : null;
   }
   if (!d.name.startsWith("fibonacci")) {
     const line = lineEnds(a, b, width, height, d.name);

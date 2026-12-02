@@ -50,6 +50,7 @@ import { nativeInterval } from "../../services/providers/bybit/market.js";
 import { flushWorkspaceAnnotations } from "./workspace-annotations.js";
 import { ChartSettingsCommands, mergeChartPreferences } from "./controller-chart-settings.js";
 import { captureWorkspaceCameraViews, flushCamera } from "./controller-camera-sync.js";
+import { normalizeDrawingSelection } from "./controller-drawing-selection.js";
 import type { ContextMenu, TerminalDialog, TerminalPreferences, TerminalState } from "./state.js";
 
 export class TerminalController {
@@ -186,7 +187,8 @@ export class TerminalController {
         activeTool: null,
         ...patch
       };
-    this.state = drawingCreationState(drawingPreviewState({ ...this.state, ...patch }));
+    const next = drawingCreationState(drawingPreviewState({ ...this.state, ...patch }));
+    this.state = normalizeDrawingSelection(this.state, next, patch);
     if (patch.preferences && this.workspaceSlot === undefined)
       setDisplayPreferences(patch.preferences);
     this.listeners.forEach((listener) => listener());
@@ -234,6 +236,7 @@ export class TerminalController {
   mergePublicProfile = (): Promise<void> => this.session.mergePublicProfile();
   setContext = (contextMenu: ContextMenu | null): void => this.update({ contextMenu });
   selectObject = (id: string | null): void => this.update({ selectedObject: id });
+  selectObjects = (ids: string[]): void => this.update({ selectedObjects: ids, contextMenu: null });
   focusObject = (id: string): void => {
     const drawing = this.state.drawings.find((item) => item.id === id);
     const image = this.state.images.find((item) => item.id === id);

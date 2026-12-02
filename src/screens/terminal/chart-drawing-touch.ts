@@ -1,9 +1,11 @@
 import type { PointerEvent } from "react";
 import { t } from "../../i18n/messages.js";
 import { DEFAULT_FIB_LEVELS, drawingStyle } from "../../model/drawing-model.js";
+import { analyticalDefaultLevelStyles } from "../../model/drawing-analysis-geometry.js";
 import { isDrawing } from "../../model/backup-format.js";
 import {
   drawingPointCount,
+  isAnalyticalTool,
   isFreehandTool,
   isVertexTool,
   MAX_DRAWING_POINTS
@@ -74,7 +76,9 @@ export function createDrawingInput(
     return {
       ...drawingStyle({ name: tool }),
       ...defaults,
-      levelStyles: structuredClone(DEFAULT_FIB_LEVELS),
+      levelStyles: structuredClone(
+        isAnalyticalTool(tool) ? analyticalDefaultLevelStyles(tool) : DEFAULT_FIB_LEVELS
+      ),
       ...template?.settings,
       ...(isAnnotationTool(tool) && {
         annotation: {

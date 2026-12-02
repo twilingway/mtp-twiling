@@ -11,6 +11,9 @@ import { drawingStyle, TOOL_NAMES } from "../../../model/drawing-model.js";
 import { isAnnotationTool } from "../../../model/drawing-annotation.js";
 import type { DrawingSettings, PixelPoint } from "../../../model/types.js";
 import { useTerminal } from "../context.js";
+import { DrawingToolIcon } from "../DrawingToolIcon.js";
+import { toggleToolbarLock } from "../drawing-toolbar-lock.js";
+import { readWidgetPosition, writeWidgetPosition } from "./floating-widget-position.js";
 import {
   clampObjectWidget,
   defaultObjectWidgetPosition,
@@ -19,7 +22,6 @@ import {
 } from "./mobile-object-widget.js";
 
 const MEDIA = "(max-width: 650px), (pointer: coarse)";
-const widgetPositions = new WeakMap<object, Map<string, PixelPoint>>();
 const subscribeMobile = (listener: () => void) => {
   const media = window.matchMedia(MEDIA);
   media.addEventListener("change", listener);
@@ -49,43 +51,46 @@ function activeHeading() {
   );
 }
 
-export function MobileObjectWidget() {
+export function MobileObjectWidget({ mobile = false }: { mobile?: boolean } = {}) {
   const { controller, state } = useTerminal();
-  const scope = controller.tools.scopeKey();
+  const layout = mobile ? "mobile" : "desktop";
   const object = selectedWidgetObject(state.selectedObject, state.drawings, state.images);
   const root = useRef<HTMLDivElement>(null);
-  const position = useRef<PixelPoint>(
-    widgetPositions.get(controller)?.get(scope) ?? { x: 12, y: 108 }
+  const [point, setPoint] = useState<PixelPoint>(
+    () => readWidgetPosition(state.owner, "object", layout) ?? { x: 12, y: 108 }
   );
-  const drag = useRef<{ pointer: number; x: number; y: number; origin: PixelPoint } | null>(null);
-  const [point, setPoint] = useState(position.current);
-  const place = useCallback(
-    (next?: PixelPoint) => {
-      const bounds = root.current?.getBoundingClientRect();
-      if (!bounds) return;
-      if (next) {
-        const saved = widgetPositions.get(controller) ?? new Map<string, PixelPoint>();
-        saved.set(scope, next);
-        widgetPositions.set(controller, saved);
-      }
-      const visible = viewport();
-      const preferred = widgetPositions.get(controller)?.get(scope);
-      const heading = !preferred ? activeHeading()?.getBoundingClientRect() : undefined;
-      const clamped = preferred
-        ? clampObjectWidget(preferred, bounds, visible)
-        : defaultObjectWidgetPosition(
-            bounds,
-            visible,
-            heading && heading.height > 0 ? heading : undefined
-          );
-      position.current = clamped;
-      setPoint((previous) =>
-        previous.x === clamped.x && previous.y === clamped.y ? previous : clamped
-      );
-    },
-    [controller, scope]
-  );
+  const position = useRef<PixelPoint>(point);
+  const preferred = useRef<PixelPoint | null>(null);
+  const drag = useRef<{
+    pointer: number;
+    x: number;
+    y: number;
+    origin: PixelPoint;
+    preferred: PixelPoint | null;
+  } | null>(null);
+  const place = useCallback((next?: PixelPoint) => {
+    const element = root.current;
+    if (!element) return;
+    const visible = viewport();
+    element.style.maxWidth = `${Math.max(1, visible.width - 12)}px`;
+    const bounds = element.getBoundingClientRect();
+    if (next) preferred.current = next;
+    const heading = !preferred.current ? activeHeading()?.getBoundingClientRect() : undefined;
+    const clamped = preferred.current
+      ? clampObjectWidget(preferred.current, bounds, visible)
+      : defaultObjectWidgetPosition(
+          bounds,
+          visible,
+          heading && heading.height > 0 ? heading : undefined
+        );
+    position.current = clamped;
+    setPoint((previous) =>
+      previous.x === clamped.x && previous.y === clamped.y ? previous : clamped
+    );
+  }, []);
   useLayoutEffect(() => {
+    preferred.current = readWidgetPosition(state.owner, "object", layout);
+    drag.current = null;
     place();
     const resize = () => place();
     const observer = new ResizeObserver(() => place());
@@ -101,7 +106,7 @@ export function MobileObjectWidget() {
       window.visualViewport?.removeEventListener("resize", resize);
       window.visualViewport?.removeEventListener("scroll", resize);
     };
-  }, [controller, place]);
+  }, [state.owner, layout, place]);
   useEffect(() => {
     const outside = (event: Event) => {
       if (
@@ -110,7 +115,7 @@ export function MobileObjectWidget() {
         !(
           event.target instanceof Element &&
           event.target.closest(
-            ".drawing-toolbar, #drawing-toolbar-menu, #objects-view, .selected-drawing-lock, #drawing-settings, .annotation-inline-editor"
+            ".chart-body, .drawing-toolbar, .favorite-drawing-widget, #drawing-toolbar-menu, #objects-view, .selected-drawing-lock, #drawing-settings, .annotation-inline-editor"
           )
         )
       )
@@ -140,6 +145,8 @@ export function MobileObjectWidget() {
       : "";
   const style = drawing ? drawingStyle(drawing) : null;
   const annotation = drawing && isAnnotationTool(drawing.name);
+  const globalLock = state.preferences.chartSettings.drawingTools?.drawingsLocked === true;
+  const locked = globalLock || !!(drawing?.lock ?? (object.kind === "image" && object.image.lock));
   const run = (action: Promise<void>) =>
     void action.catch((error: unknown) =>
       controller.notify(
@@ -156,6 +163,7 @@ export function MobileObjectWidget() {
     <div
       ref={root}
       className="mobile-object-widget"
+      data-widget-layout={layout}
       role="group"
       aria-label={`${t("Выбранный объект")}: ${title}`}
       style={{ left: point.x, top: point.y }}
@@ -173,7 +181,8 @@ export function MobileObjectWidget() {
             pointer: event.pointerId,
             x: event.clientX,
             y: event.clientY,
-            origin: position.current
+            origin: position.current,
+            preferred: preferred.current
           };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
@@ -186,14 +195,25 @@ export function MobileObjectWidget() {
           });
         }}
         onPointerUp={(event) => {
+          if (drag.current?.pointer !== event.pointerId) return;
+          preferred.current = position.current;
+          writeWidgetPosition(state.owner, "object", layout, position.current);
           drag.current = null;
           if (event.currentTarget.hasPointerCapture(event.pointerId))
             event.currentTarget.releasePointerCapture(event.pointerId);
         }}
         onPointerCancel={() => {
+          if (drag.current) {
+            place(drag.current.origin);
+            preferred.current = drag.current.preferred;
+          }
           drag.current = null;
         }}
         onLostPointerCapture={() => {
+          if (drag.current) {
+            place(drag.current.origin);
+            preferred.current = drag.current.preferred;
+          }
           drag.current = null;
         }}
         onKeyDown={(event) => {
@@ -206,7 +226,10 @@ export function MobileObjectWidget() {
           const shift = shifts[event.key];
           if (!shift) return;
           event.preventDefault();
+          event.stopPropagation();
           place({ x: position.current.x + shift.x, y: position.current.y + shift.y });
+          preferred.current = position.current;
+          writeWidgetPosition(state.owner, "object", layout, position.current);
         }}
       >
         <span aria-hidden="true">⠿</span>
@@ -292,6 +315,30 @@ export function MobileObjectWidget() {
           )}
         </>
       )}
+      {drawing && (
+        <button
+          type="button"
+          aria-label={t("Настройки")}
+          title={t("Настройки")}
+          onClick={() => controller.setDialog("drawing-settings")}
+        >
+          <DrawingToolIcon name="settings" />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t(
+          globalLock
+            ? "Разблокировать объекты рисования"
+            : locked
+              ? "Разблокировать объект"
+              : "Заблокировать объект"
+        )}
+        aria-pressed={locked}
+        onClick={() => run(toggleToolbarLock(controller))}
+      >
+        <DrawingToolIcon name={locked ? "lock" : "unlock"} />
+      </button>
       <button
         type="button"
         aria-label={t("Удалить")}

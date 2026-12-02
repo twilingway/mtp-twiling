@@ -14,6 +14,8 @@ import type {
 } from "../../../model/types.js";
 import { isDrawing } from "../../../model/backup-format.js";
 import { isAnnotationTool } from "../../../model/drawing-annotation.js";
+import { isAnalyticalTool } from "../../../model/drawing-tool-policy.js";
+import { analyticalDefaultLevelStyles } from "../../../model/drawing-analysis-geometry.js";
 export const VISIBILITY_GROUPS = [
   ["minutes", "Минуты", 59],
   ["hours", "Часы", 24],
@@ -87,7 +89,9 @@ export function initialSettings(value: {
               enabled: true,
               color: "#787b86"
             }))
-          : DEFAULT_FIB_LEVELS)
+          : value.name && isAnalyticalTool(value.name)
+            ? analyticalDefaultLevelStyles(value.name)
+            : DEFAULT_FIB_LEVELS)
     ),
     extend: settings.extendLeft
       ? settings.extendRight

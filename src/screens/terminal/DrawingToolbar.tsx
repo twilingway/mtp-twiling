@@ -9,6 +9,8 @@ import { ChartMeasurementButton } from "./ChartMeasurement.js";
 import { ChartFitButton } from "./ChartFitButton.js";
 import { ChartRangeZoomButton, ChartZoomOutButton } from "./ChartRangeZoom.js";
 import { useMobileLayout } from "./use-mobile-layout.js";
+import { FavoriteDrawingWidget } from "./drawings/FavoriteDrawingWidget.js";
+import { useFavoriteWidgetVisibility } from "./drawings/favorite-drawing-widget.js";
 import { magnetMenuSections } from "./drawing-toolbar-magnet-menu.js";
 import {
   DrawingToolbarLock,
@@ -45,6 +47,11 @@ export function DrawingToolbar() {
   const { controller, state } = useTerminal(selectDrawingToolbarState, shallowEqual);
   const mobile = useMobileLayout();
   const settings = drawingToolbarSettings(state.preferences.chartSettings);
+  const [favoritesVisible, setFavoritesVisible] = useFavoriteWidgetVisibility(
+    state.owner,
+    mobile,
+    settings.favorites.length > 0
+  );
   const selectedLock = selectedToolbarLock(state);
   const showValuesOnHold = state.preferences.chartSettings.ohlcOnHold === true;
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -271,30 +278,6 @@ export function DrawingToolbar() {
         ]
       }
     ];
-  } else if (menu?.key === "favorites") {
-    title = t("Избранные инструменты");
-    const favoriteRows = TOOLBAR_GROUPS.flatMap((part) =>
-      part.sections.flatMap((section) =>
-        section.items
-          .filter((item) => settings.favorites.includes(item.id))
-          .map((item) => toolRow(part, item))
-      )
-    );
-    sections = [
-      {
-        title: null,
-        items: favoriteRows.length
-          ? favoriteRows
-          : [
-              {
-                id: "no-favorites",
-                label: t("Добавьте инструменты звёздочкой в меню"),
-                disabled: true,
-                reason: t("Стрелка вправо переводит фокус на звёздочку")
-              }
-            ]
-      }
-    ];
   }
   if (confirmation?.owner === state.owner && confirmation.scope === controller.tools.scopeKey()) {
     const target = confirmation.target;
@@ -457,10 +440,10 @@ export function DrawingToolbar() {
         t("Избранные инструменты"),
         "star",
         () => {
-          const anchor = rail.current?.querySelector<HTMLElement>("#favorite-drawings");
-          if (anchor) openMenu("favorites", anchor);
+          closeMenu();
+          setFavoritesVisible(!favoritesVisible);
         },
-        menu?.key === "favorites"
+        favoritesVisible
       )}
       {button("chart-settings-button", t("Настройки графика"), "settings", () =>
         controller.setDialog("chart-settings")
@@ -477,6 +460,17 @@ export function DrawingToolbar() {
           if (image) run(() => controller.attachImage(image));
         }}
       />
+      {favoritesVisible && !state.dialog && (
+        <FavoriteDrawingWidget
+          key={`${state.owner}:${mobile ? "mobile" : "desktop"}`}
+          owner={state.owner}
+          mobile={mobile}
+          favorites={settings.favorites}
+          selected={selected}
+          onChoose={choose}
+          onClose={() => setFavoritesVisible(false)}
+        />
+      )}
       {menu?.owner === state.owner && menu.scope === controller.tools.scopeKey() && (
         <DrawingToolbarMenu
           key={`${menu.key}:${menu.owner}`}

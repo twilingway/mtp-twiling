@@ -6,6 +6,7 @@ import type { DrawingDraft, LineStyle } from "./types.js";
 import { drawingHandleIndices } from "./drawing-tool-policy.js";
 import { annotationMeasureText } from "./drawing-annotation-measure.js";
 import { paintAnnotation } from "./drawing-annotation-paint.js";
+import { paintDrawingAnalysis } from "./drawing-analysis-paint.js";
 import type { AnnotationLayoutOptions } from "./drawing-annotation-layout.js";
 function fibLabelPosition(
   g: FibGeometry,
@@ -28,6 +29,7 @@ export function paintDrawings(
   handleRadius = 5,
   options: Omit<AnnotationLayoutOptions, "selected" | "hovered"> & {
     hoveredId?: string | null;
+    selectedIds?: readonly string[];
   } = {}
 ) {
   ctx.save();
@@ -38,11 +40,13 @@ export function paintDrawings(
   ctx.font = '12px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Arial, sans-serif';
   const dash = (style: LineStyle) =>
     style === "dashed" ? [6, 4] : style === "dotted" ? [2, 3] : [];
+  const selectedIds = new Set(options.selectedIds ?? []);
+  if (selected) selectedIds.add(selected);
   for (const d of items) {
     const g = drawingGeometry(d, project, width, height, {
       ...options,
       measureText: options.measureText ?? annotationMeasureText,
-      selected: d.id === selected,
+      selected: !!d.id && selectedIds.has(d.id),
       hovered: d.id === options.hoveredId
     });
     if (!g) continue;
@@ -164,6 +168,8 @@ export function paintDrawings(
           height
         );
       }
+    } else if (g.analysis) {
+      paintDrawingAnalysis(ctx, g.analysis, g.style, width, height);
     } else if (g.shape) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -208,7 +214,7 @@ export function paintDrawings(
     }
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
-    if (d.id === selected)
+    if (d.id && selectedIds.has(d.id))
       for (const p of g.annotation
         ? g.annotation.handles.map((handle) => handle.point)
         : drawingHandleIndices(d.name, g.points.length).map((index) => g.points[index]!)) {

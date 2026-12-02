@@ -164,7 +164,7 @@ export function ObjectTree({ onClose }: { onClose?: (() => void) | undefined } =
           <div
             key={drawing.id}
             data-object={drawing.id}
-            className={`object-row ${drawing.visible === false ? "object-hidden" : ""} ${state.selectedObject === drawing.id ? "selected" : ""}`}
+            className={`object-row ${drawing.visible === false ? "object-hidden" : ""} ${state.selectedObject === drawing.id || state.selectedObjects?.includes(drawing.id) ? "selected" : ""}`}
             onContextMenu={(event) => context(event, { kind: "drawing", id: drawing.id })}
           >
             <span>{drawing.name.startsWith("fibonacci") ? "☷" : "╱"}</span>

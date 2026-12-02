@@ -181,9 +181,9 @@ function fixture(name = "segment") {
         availability: "pending"
       }
     ],
-    drawings: [original],
-    selectedObject: original.id
+    drawings: [original]
   });
+  controller.selectObject(original.id);
   controller.setDialog("drawing-settings");
   persisted = json(controller.getSnapshot().drawings);
   return {
@@ -317,7 +317,9 @@ test("cancel and every scope change reject stale commit without writing a draft"
       c.update({ preferences: { ...c.getSnapshot().preferences, engine: "tradingview" } });
     if (label === "timeframe")
       c.update({ preferences: { ...c.getSnapshot().preferences, timeframe: "1m" } });
+    c.selectObject("original");
     const token = c.drawingSettings.begin("original");
+    assert.ok(token, label);
     const candidate = { ...f.original, title: "uncommitted" };
     assert.equal(c.drawingSettings.preview(token, candidate), true);
     await change(c);
@@ -355,6 +357,7 @@ test("actual chart visibility selector renders transient visibility and restores
   const f = fixture(),
     c = f.controller;
   c.update({ preferences: { ...c.getSnapshot().preferences, timeframe: "1m" } });
+  c.selectObject("original");
   const { visibleDrawings } = f.load("screens/terminal/ChartSurface.tsx");
   const { settingsCandidate } = f.load("screens/terminal/drawings/drawing-settings-model.ts");
   assert.equal(visibleDrawings(c.getSnapshot()).length, 1);

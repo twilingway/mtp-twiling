@@ -198,6 +198,7 @@ export function useChartCanvas(
             {
               measureText: annotationMeasureText,
               hoveredId: current.hoveredDrawingId ?? null,
+              selectedIds: current.selectedObjects ?? [],
               formatPrice: (value) =>
                 value.toFixed(
                   chartPriceFormat(
@@ -436,6 +437,7 @@ export function useChartCanvas(
     state.drawingSettingsPreview,
     state.preview,
     state.selectedObject,
+    state.selectedObjects,
     state.hoveredDrawingId,
     drawingsHidden
   ]);

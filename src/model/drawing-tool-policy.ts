@@ -1,6 +1,27 @@
 import type { DrawingTool } from "./types.js";
 
 export const MAX_DRAWING_POINTS = 2048;
+export const ANALYTICAL_TOOLS = [
+  "fibonacciChannel",
+  "fibonacciTimeZone",
+  "fibonacciSpeedResistanceFan",
+  "fibonacciTrendTime",
+  "fibonacciCircles",
+  "fibonacciSpiral",
+  "fibonacciSpeedResistanceArcs",
+  "fibonacciWedge",
+  "pitchfan",
+  "gannBox",
+  "gannFixedSquare",
+  "gannSquare",
+  "gannFan"
+] as const satisfies readonly DrawingTool[];
+export function isAnalyticalTool(tool: DrawingTool): boolean {
+  return (ANALYTICAL_TOOLS as readonly string[]).includes(tool);
+}
+export function analyticalSupportsLevels(tool: DrawingTool): boolean {
+  return isAnalyticalTool(tool) && tool !== "fibonacciSpiral";
+}
 export const GEOMETRIC_TOOLS = [
   "brush",
   "highlighter",
@@ -48,7 +69,17 @@ export function drawingPointCount(tool: DrawingTool): number | null {
   )
     return 1;
   if (
-    ["rotatedRectangle", "triangle", "arc", "quadraticCurve", "fibonacciExtension"].includes(tool)
+    [
+      "rotatedRectangle",
+      "triangle",
+      "arc",
+      "quadraticCurve",
+      "fibonacciExtension",
+      "fibonacciChannel",
+      "fibonacciTrendTime",
+      "fibonacciWedge",
+      "pitchfan"
+    ].includes(tool)
   )
     return 3;
   return tool === "cubicCurve" ? 4 : 2;
@@ -58,6 +89,7 @@ export function validDrawingPointCount(tool: DrawingTool, count: number): boolea
   return required === null ? count >= 2 && count <= MAX_DRAWING_POINTS : count === required;
 }
 export function drawingSupportsFill(tool: DrawingTool): boolean {
+  if (analyticalSupportsLevels(tool)) return true;
   return [
     "rectangle",
     "rotatedRectangle",

@@ -68,6 +68,33 @@
   outline: 2px solid #7ca4ff;
   outline-offset: -2px;
 }
+.selection-group-count {
+  padding: 0 8px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+@media (min-width: 801px) and (pointer: fine) {
+  .mobile-object-widget button,
+  .mobile-object-widget select,
+  .mobile-object-color {
+    min-width: 32px;
+    height: 32px;
+  }
+  .mobile-object-widget select {
+    width: 48px;
+  }
+  .mobile-object-color {
+    width: 32px;
+  }
+  .mobile-object-color span {
+    line-height: 23px;
+  }
+  .mobile-object-color input {
+    width: 32px;
+    height: 32px;
+    padding: 22px 4px 2px;
+  }
+}
 @media (max-width: 650px), (pointer: coarse) {
   .chart-context-menu {
     max-height: calc(100dvh - 12px);
