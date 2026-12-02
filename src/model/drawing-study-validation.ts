@@ -12,6 +12,7 @@ const member =
   (value: unknown) =>
     typeof value === "string" && values.includes(value);
 const checks: Record<keyof DrawingStudySettings, (value: unknown) => boolean> = {
+  disjointGeometry: member("opposed"),
   source: member("open", "high", "low", "close", "hl2", "hlc3", "ohlc4"),
   waveDegree: (value) => between(0, 14)(value) && Number.isInteger(value),
   showWave: boolean,

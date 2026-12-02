@@ -121,7 +121,10 @@ test("touch anchors have 44px targets and 26px visual diameter while mouse defau
   assert.equal(hitDrawing([drawing], { x: 100, y: 121 }, project, 400, 400), null);
   assert.deepEqual(hitDrawing([drawing], { x: 100, y: 121 }, project, 400, 400, 22), {
     id: "line",
-    handle: 0
+    target: { kind: "anchor", index: 0 },
+    cursor: "move",
+    controlId: "segment:anchor:0",
+    controlPixel: { x: 100, y: 100 }
   });
   assert.equal(hitDrawing([drawing], { x: 100, y: 123 }, project, 400, 400, 22), null);
   const radii = [];
@@ -319,6 +322,7 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
       "screens/terminal/chart-drawing-selection-bridge.ts"
     ),
     "./chart-drawing-drag.js": load("screens/terminal/chart-drawing-drag.ts"),
+    "./chart-drawing-hit.js": load("screens/terminal/chart-drawing-hit.ts"),
     "./drawings/AnnotationInlineEditor.js": {},
     "./drawings/annotation-edit-policy.js": load(
       "screens/terminal/drawings/annotation-edit-policy.ts"

@@ -156,7 +156,7 @@ test("rotated rectangle projects its width onto the base normal and hits only it
       { x: 20, y: 80 }
     ]
   );
-  assert.equal(hitDrawing([item], { x: 85, y: 115 }, project, 500, 500).handle, -1);
+  assert.deepEqual(hitDrawing([item], { x: 85, y: 115 }, project, 500, 500).target, { kind: "body" });
   assert.equal(hitDrawing([item], { x: 140, y: 80 }, project, 500, 500), null);
 });
 
@@ -279,7 +279,7 @@ test("freehand sampling is bounded, preserves exact endpoints and leaves its bod
     { timestamp: 80, value: 50 },
     { timestamp: 150, value: 50 }
   ]);
-  assert.equal(hitDrawing([item], { x: 80, y: 50 }, project, 500, 500).handle, -1);
+  assert.deepEqual(hitDrawing([item], { x: 80, y: 50 }, project, 500, 500).target, { kind: "body" });
   assert.equal(drawingPriceTargets([], item).length, 2);
   const f = inputFixture("brush");
   f.input.down(f.event(), { x: 10, y: 50 });

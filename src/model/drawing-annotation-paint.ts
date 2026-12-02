@@ -230,6 +230,11 @@ export function paintAnnotation(
   ctx.fillStyle = color;
   ctx.save();
   if (layout.body && layout.kind !== "priceNote") clipBounds(ctx, layout.body);
+  if (layout.kind === "emoji" && style.rotation) {
+    ctx.translate(layout.anchor.x, layout.anchor.y);
+    ctx.rotate((style.rotation * Math.PI) / 180);
+    ctx.translate(-layout.anchor.x, -layout.anchor.y);
+  }
   paintText(ctx, layout.text);
   ctx.restore();
   ctx.restore();

@@ -382,8 +382,14 @@ test("drawing level targets preserve horizontal labels and avoid covering the li
     [[100, "always"]]
   );
   assert.deepEqual(
-    drawingPriceTargets([horizontal, sloped], sloped).map(({ point }) => point.value),
-    [100, 100, 90]
+    drawingPriceTargets([horizontal, sloped], sloped).map(({ point, anchor }) => ({
+      point,
+      anchor
+    })),
+    [
+      { point: points[0], anchor: "always" },
+      { point: points[1], anchor: "visible" }
+    ]
   );
   assert.equal(drawingPriceLabelPosition(110, 220, [110]), 94);
   assert.equal(drawingPriceLabelPosition(10, 100, [10]), 26);

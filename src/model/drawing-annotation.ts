@@ -166,7 +166,8 @@ export function isDrawingAnnotationSettings(value: unknown): value is DrawingAnn
     offsetX: [-4000, 4000],
     offsetY: [-4000, 4000],
     screenX: [0, 1],
-    screenY: [0, 1]
+    screenY: [0, 1],
+    rotation: [-360, 360]
   };
   if (
     !plainKeys(value, [

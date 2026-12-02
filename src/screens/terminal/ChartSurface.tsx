@@ -1,13 +1,10 @@
 import { t } from "../../i18n/messages.js";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { hitDrawing } from "../../model/drawing-model.js";
-import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 import { annotationUsesInlineEditor } from "./drawings/annotation-edit-policy.js";
 import { isDrawing } from "../../model/backup-format.js";
 import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
-import { dragChartDrawing } from "./chart-drawing-drag.js";
-import type { DrawingDrag } from "./chart-drawing-drag.js";
+import { dragChartDrawing, drawingDragPreview, type DrawingDrag } from "./chart-drawing-drag.js";
 import { isVertexTool } from "../../model/drawing-tool-policy.js";
 import type { PixelPoint } from "../../model/types.js";
 import { nativePriceStep } from "../../charts/price-format.js";
@@ -26,7 +23,7 @@ import { useChartDrawingInput } from "./chart-drawing-input.js";
 import { AnnotationInlineEditor } from "./drawings/AnnotationInlineEditor.js";
 import { createChartDrawingSelection } from "./chart-drawing-selection-bridge.js";
 import { bindNativePan, finishNativePan, type NativePan } from "./chart-native-pan.js";
-import { visibleDrawings } from "./visible-drawings.js";
+import { findChartDrawing } from "./chart-drawing-hit.js";
 import { drawingMarketContext } from "./drawing-market-context.js";
 export { visibleDrawings } from "./visible-drawings.js";
 export { ChartCanvas } from "./ChartCanvas.js";
@@ -79,28 +76,7 @@ export function ChartGestures({
   const measurement = useChartMeasurementInput(controller, state, pixel, chartControls);
   const ohlc = useOhlcInspection(controller, state, pixel, chartControls);
   const find = useCallback(
-    (p: PixelPoint, touch = false) => {
-      const chart = controller.chart;
-      if (!chart) return null;
-      const size = chart.plotSize();
-      return p.x > size.width || p.y > size.height
-        ? null
-        : hitDrawing(
-            visibleDrawings(controller.getSnapshot()),
-            p,
-            (point) => chart.pointToPixel(point),
-            size.width,
-            size.height,
-            touch ? 22 : 10,
-            {
-              selectedId: controller.getSnapshot().selectedObject,
-              market: drawingMarketContext(controller),
-              hoveredId: controller.getSnapshot().hoveredDrawingId ?? null,
-              measureText: annotationMeasureText,
-              formatPrice: drawingMarketContext(controller).formatPrice ?? String
-            }
-          );
-    },
+    (p: PixelPoint, touch = false) => findChartDrawing(controller, p, touch),
     [controller]
   );
   const stop = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -204,7 +180,8 @@ export function ChartGestures({
     drag.current = {
       id: drawing.id,
       pointerId: event.pointerId,
-      handle: hit.handle,
+      target: hit.target,
+      ...(hit.controlPixel ? { controlPixel: { ...hit.controlPixel } } : {}),
       start: p,
       original: structuredClone(drawing),
       pixels: drawing.points.map((point) => chart.pointToPixel(point)),
@@ -212,7 +189,7 @@ export function ChartGestures({
       clone: event.ctrlKey || event.metaKey,
       cloneId: null
     };
-    cursor(event.currentTarget, "grabbing");
+    cursor(event.currentTarget, hit.cursor ?? "grabbing");
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function move(event: ReactPointerEvent<HTMLDivElement>) {
@@ -252,7 +229,8 @@ export function ChartGestures({
       drag.current = null;
       const size = chart.plotSize(),
         inPlot = p.x >= 0 && p.y >= 0 && p.x <= size.width && p.y <= size.height;
-      const hoveredId = inPlot ? (find(p)?.id ?? null) : null;
+      const hovered = inPlot ? find(p) : null;
+      const hoveredId = hovered?.id ?? null;
       if (current.hoveredDrawingId !== hoveredId)
         controller.update({ hoveredDrawingId: hoveredId });
       cursor(
@@ -260,8 +238,8 @@ export function ChartGestures({
         inPlot
           ? current.activeTool
             ? "crosshair"
-            : find(p)
-              ? "pointer"
+            : hovered
+              ? (hovered.cursor ?? "pointer")
               : cursorKind(markerVisible)
           : ""
       );
@@ -274,17 +252,21 @@ export function ChartGestures({
       active.cloneId = crypto.randomUUID();
     }
     const step = nativePriceStep(selectedMarketRow(current.rows, current.preferences));
-    const candidate = dragChartDrawing(active, p, chart, drawingPoint, step);
-    if (isDrawing(candidate)) {
-      const exists = current.drawings.some((item) => item.id === candidate.id);
-      controller.editing.previewGesture(active.token, {
-        drawings: exists
-          ? current.drawings.map((item) => (item.id === candidate.id ? candidate : item))
-          : [...current.drawings, candidate],
-        selectedObject: candidate.id
-      });
-    }
+    const candidate = dragChartDrawing(
+      active,
+      p,
+      chart,
+      drawingPoint,
+      step,
+      drawingMarketContext(controller)
+    );
+    if (isDrawing(candidate))
+      controller.editing.previewGesture(
+        active.token,
+        drawingDragPreview(active, candidate, current.drawings)
+      );
   }
+
   function up(event: ReactPointerEvent<HTMLDivElement>) {
     contextSource.up(event);
     if (drawingInput.up(event, pixel(event))) return;
@@ -298,7 +280,8 @@ export function ChartGestures({
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
-    cursor(event.currentTarget, find(pixel(event)) ? "pointer" : cursorKind());
+    const hit = find(pixel(event));
+    cursor(event.currentTarget, hit ? (hit.cursor ?? "pointer") : cursorKind());
     void controller.editing
       .finishGesture(token)
       .catch((error: unknown) =>

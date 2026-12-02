@@ -3,7 +3,8 @@ import { paintAreaText, paintLineText } from "./drawing-line-text.js";
 import { drawingGeometry } from "./drawing-model.js";
 import type { DrawingProjector, FibGeometry, DrawingGeometryOptions } from "./drawing-model.js";
 import type { DrawingDraft, LineStyle } from "./types.js";
-import { drawingHandleIndices } from "./drawing-tool-policy.js";
+import { drawingEditControls, type DrawingControlLayoutInput } from "./drawing-edit-controls.js";
+import { paintDrawingEditControls } from "./drawing-control-paint.js";
 import { annotationMeasureText } from "./drawing-annotation-measure.js";
 import { paintAnnotation } from "./drawing-annotation-paint.js";
 import { paintDrawingAnalysis } from "./drawing-analysis-paint.js";
@@ -32,6 +33,7 @@ export function paintDrawings(
     hoveredId?: string | null;
     selectedIds?: readonly string[];
     previewDrawing?: DrawingDraft | null;
+    inverse?: NonNullable<DrawingControlLayoutInput["inverse"]>;
   } = {}
 ) {
   ctx.save();
@@ -233,18 +235,21 @@ export function paintDrawings(
         g.points,
         g.lines.length > 0 || !!g.rectangle || !!g.annotation || !!g.shape?.paths.length
       );
-    else if (d.id && selectedIds.has(d.id))
-      for (const p of g.annotation
-        ? g.annotation.handles.map((handle) => handle.point)
-        : drawingHandleIndices(d.name, g.points.length).map((index) => g.points[index]!)) {
-        ctx.fillStyle = "#131722";
-        ctx.strokeStyle = "#2962ff";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, handleRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
+    else if (d.id && (selectedIds.has(d.id) || d.id === options.hoveredId))
+      paintDrawingEditControls(
+        ctx,
+        drawingEditControls({
+          ...options,
+          drawing: d,
+          project,
+          width,
+          height,
+          geometry: g,
+          selected: selectedIds.has(d.id),
+          hovered: d.id === options.hoveredId
+        }),
+        handleRadius
+      );
   }
   ctx.restore();
 }

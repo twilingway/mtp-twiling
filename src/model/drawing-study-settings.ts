@@ -11,6 +11,8 @@ export interface DrawingPatternSnapshot {
   bars: Candle[];
 }
 export interface DrawingStudySettings {
+  /** Missing keeps the historical translated parallel Disjoint contour. */
+  disjointGeometry?: "opposed";
   source?: DrawingPriceSource;
   upperDeviation?: number;
   lowerDeviation?: number;

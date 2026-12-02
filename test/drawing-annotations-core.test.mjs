@@ -88,7 +88,7 @@ test("multiline measured layout and picking share the actual text box", () => {
   assert.equal(geometry.annotation.font.bold, true);
   assert.deepEqual(hitDrawing([item], { x: 160, y: 175 }, project, 800, 600, 5, { measureText }), {
     id: item.id,
-    handle: -1
+    target: { kind: "body" }
   });
   assert.equal(hitDrawing([item], { x: 190, y: 175 }, project, 800, 600, 5, { measureText }), null);
   assert.equal(
@@ -149,7 +149,7 @@ test("price note picking follows each caption's measured glyph width", () => {
     hitDrawing([wide], { x: caption.x + 5, y: caption.y + 5 }, project, 2000, 1000, 4, {
       measureText
     }),
-    { id: wide.id, handle: -1 }
+    { id: wide.id, target: { kind: "body" } }
   );
   const wrapped = drawing("priceNote", {
     text: "abcdefghij",
@@ -238,7 +238,7 @@ test("price note captions avoid the own-price box on short leaders and near plot
           4,
           { measureText, formatPrice }
         ),
-        { id: item.id, handle: -1 }
+        { id: item.id, target: { kind: "body" } }
       );
     }
   }
@@ -255,7 +255,7 @@ test("callout tail is selectable while surrounding empty space is not", () => {
   assert.ok(layout.outline.length > 4);
   assert.deepEqual(hitDrawing([item], { x: 200, y: 129 }, project, 800, 600, 4), {
     id: item.id,
-    handle: -1
+    target: { kind: "body" }
   });
   assert.equal(hitDrawing([item], { x: 180, y: 90 }, project, 800, 600, 4), null);
 });
@@ -283,15 +283,27 @@ test("table rows, columns, frame and full divider hits use structured dimensions
   );
   assert.deepEqual(
     hitDrawing([item], { x: 180, y: 160 }, project, 800, 600, 4, { selectedId: item.id }),
-    { id: item.id, handle: 100 }
+    {
+      id: item.id,
+      target: { kind: "derived", tool: "table", role: "column", index: 0 },
+      cursor: "ew-resize",
+      controlId: "table:column:0",
+      controlPixel: { x: 180, y: 185 }
+    }
   );
   assert.deepEqual(
     hitDrawing([item], { x: 290, y: 180 }, project, 800, 600, 4, { selectedId: item.id }),
-    { id: item.id, handle: 200 }
+    {
+      id: item.id,
+      target: { kind: "derived", tool: "table", role: "row", index: 0 },
+      cursor: "ns-resize",
+      controlId: "table:row:0",
+      controlPixel: { x: 200, y: 180 }
+    }
   );
   assert.deepEqual(hitDrawing([item], { x: 180, y: 185 }, project, 800, 600, 4), {
     id: item.id,
-    handle: -1
+    target: { kind: "body" }
   });
 });
 

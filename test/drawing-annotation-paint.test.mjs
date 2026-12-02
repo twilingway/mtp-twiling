@@ -292,16 +292,31 @@ test("table grid strokes shared borders once so opacity stays uniform", () => {
   assert.equal(strokes[0].alpha, 0.35);
 });
 
-test("selected table and signpost paint the shared resize and offset handles", () => {
+test("selected table paints four corner circles and signpost paints one height square", () => {
   for (const tool of ["table", "signpost"]) {
     const drawing = item(tool);
     const layout = drawingGeometry(drawing, project, 600, 400, options).annotation;
-    const handles = paint(drawing, drawing.id)
-      .filter((call) => call.method === "arc")
-      .map((call) => call.args.slice(0, 2));
-    assert.deepEqual(
-      handles,
-      layout.handles.map(({ point }) => [point.x, point.y])
-    );
+    const calls = paint(drawing, drawing.id);
+    const circles = calls.filter((call) => call.method === "arc");
+    const squares = calls.filter((call) => call.method === "rect" && call.stroke === "#2962ff");
+    const { left, top, right, bottom } = layout.body;
+    if (tool === "table") {
+      assert.deepEqual(
+        circles.map((call) => call.args),
+        [
+          [left, top, 5, 0, Math.PI * 2],
+          [right, top, 5, 0, Math.PI * 2],
+          [right, bottom, 5, 0, Math.PI * 2],
+          [left, bottom, 5, 0, Math.PI * 2]
+        ]
+      );
+      assert.equal(squares.length, 0, "table dividers remain invisible");
+    } else {
+      assert.equal(circles.length, 0, "signpost anchor and offset are not resize markers");
+      assert.deepEqual(
+        squares.map((call) => call.args),
+        [[layout.anchor.x - 5, (top + bottom) / 2 - 5, 10, 10]]
+      );
+    }
   }
 });

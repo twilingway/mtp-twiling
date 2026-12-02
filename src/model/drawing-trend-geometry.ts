@@ -1,7 +1,8 @@
-import type { Candle, DrawingPoint, PixelPoint } from "./types.js";
+import type { Candle, DrawingDraft, DrawingPoint, PixelPoint } from "./types.js";
 import type { DrawingPriceSource } from "./drawing-study-settings.js";
 import {
   createStudyGeometry,
+  type DrawingDataContext,
   type StudyFill,
   type StudyGeometry,
   type StudyGeometryInput,
@@ -10,7 +11,8 @@ import {
 } from "./drawing-study-geometry.js";
 import { pitchforkConstruction, type PitchforkKind } from "./drawing-pitchfork-geometry.js";
 import { logicalForTime } from "./intervals/projected-time.js";
-import { continuousTimeForLogical } from "./intervals/continuous-time.js";
+import { drawingAnchorDomain } from "./drawing-anchor-domain.js";
+import { channelConstruction, isChannelTool } from "./drawing-channel-construction.js";
 
 const tools: readonly string[] = [
   "infoLine",
@@ -146,43 +148,36 @@ const regressionCache = new WeakMap<
     {
       bars: readonly Candle[];
       stats: RegressionStatistics;
-    }
+    } | null
   >
 >();
-function regressionData(input: StudyGeometryInput) {
-  const [a, b] = input.drawing.points,
-    candles = input.context.candles;
+/** Contour and edit controls share one OLS result, including unavailable stable ranges. */
+export function drawingRegressionCalculation(drawing: DrawingDraft, context: DrawingDataContext) {
+  const [a, b] = drawing.points,
+    candles = context.candles;
   if (!a || !b || !candles) return null;
-  const source = input.drawing.settings?.study?.source ?? "close";
+  const source = drawing.settings?.study?.source ?? "close";
   const key = `${Math.min(a.timestamp, b.timestamp)}:${Math.max(a.timestamp, b.timestamp)}:${source}`;
   let cache = regressionCache.get(candles);
   if (!cache) {
     cache = new Map();
     regressionCache.set(candles, cache);
   }
-  const stored = cache.get(key);
-  if (stored) return stored;
+  if (cache.has(key)) return cache.get(key) ?? null;
   const bars = candleRange(candles, a.timestamp, b.timestamp);
   const stats = bars && regressionStatistics(bars, source);
-  if (!bars || !stats) return null;
   if (cache.size >= 32) cache.clear();
-  const result = { bars, stats };
+  const result = bars && stats ? { bars, stats } : null;
   cache.set(key, result);
   return result;
 }
 
 function domain(input: StudyGeometryInput) {
-  const candles = input.context.candles ?? [];
-  const interval = input.context.intervalMs;
-  const logical =
-    candles.length > 0 && (interval === null || (interval !== undefined && interval > 0));
-  const anchors = input.drawing.points.map((point) => ({
-    x: logical ? logicalForTime(candles, point.timestamp, interval) : point.timestamp,
-    y: point.value
-  }));
+  const domain = drawingAnchorDomain(input.context);
+  const anchors = input.drawing.points.map(domain.toDomain);
   const project = (point: PixelPoint) => {
-    const timestamp = logical ? continuousTimeForLogical(candles, point.x, interval) : point.x;
-    return timestamp === null ? null : input.project({ timestamp, value: point.y });
+    const anchor = domain.fromDomain(point);
+    return anchor ? input.project(anchor) : null;
   };
   return { anchors, project };
 }
@@ -294,7 +289,7 @@ export function drawingTrendGeometry(input: StudyGeometryInput): StudyGeometry |
     return finish();
   }
   if (tool === "regressionTrend") {
-    const result = regressionData(input);
+    const result = drawingRegressionCalculation(drawing, context);
     if (!result) {
       const text = "Недостаточно свечей для регрессии";
       labels.push({ point: midpoint(a, b), text, align: "center" });
@@ -346,31 +341,13 @@ export function drawingTrendGeometry(input: StudyGeometryInput): StudyGeometry |
       upper = projected(fork.sides[1]);
     band(lower, upper);
     if (study?.showMedian !== false) projected(fork.median, true);
-  } else {
-    let other: [PixelPoint, PixelPoint];
-    if (tool === "flatTopBottom")
-      other = [
-        { x: one.x, y: three.y },
-        { x: two.x, y: three.y }
-      ];
-    else if (tool === "disjointChannel")
-      other = [three, { x: three.x + two.x - one.x, y: three.y + two.y - one.y }];
-    else if (Math.abs(two.x - one.x) > 1e-10) {
-      const offset = three.y - one.y - ((two.y - one.y) * (three.x - one.x)) / (two.x - one.x);
-      other = [
-        { x: one.x, y: one.y + offset },
-        { x: two.x, y: two.y + offset }
-      ];
-    } else
-      other = [
-        { x: three.x, y: one.y },
-        { x: three.x, y: two.y }
-      ];
-    const base = projected([one, two]),
-      counterpart = projected(other);
+  } else if (isChannelTool(tool)) {
+    const channel = channelConstruction(drawing, input.project, context);
+    if (!channel) return null;
+    const base = add(channel.pixels[0], channel.pixels[1]),
+      counterpart = add(channel.pixels[channel.side[0]], channel.pixels[channel.side[1]]);
     band(base, counterpart);
-    if (study?.showMedian !== false)
-      projected([midpoint(one, other[0]), midpoint(two, other[1])], true);
+    if (study?.showMedian !== false) add(channel.median[0], channel.median[1], true);
   }
   return finish();
 }

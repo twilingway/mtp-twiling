@@ -1,7 +1,8 @@
-import type { Candle, DrawingPoint, PixelPoint } from "./types.js";
+import type { Candle, DrawingDraft, DrawingPoint, PixelPoint } from "./types.js";
 import { shiftUtcMonths } from "./intervals/calendar.js";
 import {
   createStudyGeometry,
+  type DrawingDataContext,
   type StudyFill,
   type StudyGeometry,
   type StudyGeometryInput,
@@ -48,8 +49,8 @@ function cached<T>(
   return result;
 }
 
-function barEnd(timestamp: number, input: StudyGeometryInput): number {
-  const { intervalMs, timeframe } = input.context;
+function barEnd(timestamp: number, context: DrawingDataContext): number {
+  const { intervalMs, timeframe } = context;
   if (intervalMs && intervalMs > 0) return timestamp + intervalMs - 1;
   const months = timeframe?.match(/^(\d+)M$/);
   return months ? shiftUtcMonths(timestamp, Number(months[1])) - 1 : timestamp;
@@ -98,12 +99,19 @@ function resultStatus(
   return undefined;
 }
 
-function vwapGeometry(input: StudyGeometryInput, anchor: DrawingPoint): StudyGeometry {
-  const data = input.context.candles ?? emptyCandles;
-  const source = input.drawing.settings?.study?.source ?? "hlc3";
-  const result = cached(vwapCache, data, `${anchor.timestamp}/${source}`, () =>
+/** Contour and editing controls reuse one cached VWAP, including unavailable results. */
+export function drawingVwapCalculation(drawing: DrawingDraft, context: DrawingDataContext) {
+  const anchor = drawing.points[0];
+  if (!anchor) return null;
+  const data = context.candles ?? emptyCandles;
+  const source = drawing.settings?.study?.source ?? "hlc3";
+  return cached(vwapCache, data, `${anchor.timestamp}/${source}`, () =>
     calculateAnchoredVwap(data, { from: anchor.timestamp }, source)
   );
+}
+
+function vwapGeometry(input: StudyGeometryInput): StudyGeometry {
+  const result = drawingVwapCalculation(input.drawing, input.context)!;
   const strokes: StudyStroke[] = [],
     labels: StudyLabel[] = [];
   const stride = Math.max(1, Math.ceil(result.points.length / 4096));
@@ -143,24 +151,27 @@ function vwapGeometry(input: StudyGeometryInput, anchor: DrawingPoint): StudyGeo
   return createStudyGeometry(strokes, [], labels, input.points, status);
 }
 
-function profileGeometry(input: StudyGeometryInput, anchor: DrawingPoint): StudyGeometry {
-  const settings = input.drawing.settings?.study;
-  const fixed = input.drawing.name === "fixedRangeVolumeProfile";
-  const second = input.drawing.points[1] ?? anchor;
+/** Contour and editing controls share exactly the same observed profile calculation. */
+export function drawingProfileCalculation(drawing: DrawingDraft, context: DrawingDataContext) {
+  const anchor = drawing.points[0];
+  if (!anchor) return null;
+  const settings = drawing.settings?.study;
+  const fixed = drawing.name === "fixedRangeVolumeProfile";
+  const second = drawing.points[1] ?? anchor;
   const from = fixed ? Math.min(anchor.timestamp, second.timestamp) : anchor.timestamp;
-  const last = input.context.candles?.at(-1);
+  const last = context.candles?.at(-1);
   const end =
     fixed && !settings?.profileExtendRight
       ? Math.max(anchor.timestamp, second.timestamp)
       : (last?.timestamp ?? anchor.timestamp);
-  const fullBarEnd = barEnd(end, input);
-  const finer = !!input.context.profileCandles?.length;
-  const data = finer ? input.context.profileCandles! : (input.context.candles ?? emptyCandles);
-  const sourceTimeframe = finer ? input.context.profileTimeframe : input.context.timeframe;
+  const fullBarEnd = barEnd(end, context);
+  const finer = !!context.profileCandles?.length;
+  const data = finer ? context.profileCandles! : (context.candles ?? emptyCandles);
+  const sourceTimeframe = finer ? context.profileTimeframe : context.timeframe;
   const sourceMonths = sourceTimeframe?.match(/^(\d+)M$/);
   const sourceLast = data.at(-1)?.timestamp;
   const intervalMs =
-    (finer ? input.context.profileIntervalMs : input.context.intervalMs) ??
+    (finer ? context.profileIntervalMs : context.intervalMs) ??
     (sourceMonths && sourceLast !== undefined
       ? shiftUtcMonths(sourceLast, Number(sourceMonths[1])) - sourceLast
       : null);
@@ -168,7 +179,7 @@ function profileGeometry(input: StudyGeometryInput, anchor: DrawingPoint): Study
   // Its future suffix is not missing history; unknown/closed bars retain full coverage checks.
   const to =
     finer &&
-    input.context.profileStatus === "ready" &&
+    context.profileStatus === "ready" &&
     last?.confirmed === false &&
     end === last.timestamp &&
     sourceLast !== undefined &&
@@ -183,10 +194,21 @@ function profileGeometry(input: StudyGeometryInput, anchor: DrawingPoint): Study
     intervalMs,
     rows: settings?.profileRows ?? 24,
     valueAreaPercent: settings?.valueAreaPercent ?? 70,
-    priceStep: input.context.priceStep ?? null
+    priceStep: context.priceStep ?? null
   };
   const key = `${from}/${to}/${options.intervalMs}/${options.rows}/${options.valueAreaPercent}/${options.priceStep}`;
   const result = cached(profileCache, data, key, () => calculateVolumeProfile(data, options));
+  return { result, from, end, sourceTimeframe };
+}
+
+function profileGeometry(input: StudyGeometryInput, anchor: DrawingPoint): StudyGeometry {
+  const settings = input.drawing.settings?.study;
+  const fixed = input.drawing.name === "fixedRangeVolumeProfile";
+  const second = input.drawing.points[1] ?? anchor;
+  const { result, from, end, sourceTimeframe } = drawingProfileCalculation(
+    input.drawing,
+    input.context
+  )!;
   const strokes: StudyStroke[] = [],
     fills: StudyFill[] = [],
     labels: StudyLabel[] = [];
@@ -333,5 +355,5 @@ export function drawingVolumeGeometry(input: StudyGeometryInput): StudyGeometry 
   const anchor = input.drawing.points[0];
   if (!anchor || ![input.width, input.height].every((n) => Number.isFinite(n) && n > 0 && n <= 1e7))
     return null;
-  return name === "anchoredVwap" ? vwapGeometry(input, anchor) : profileGeometry(input, anchor);
+  return name === "anchoredVwap" ? vwapGeometry(input) : profileGeometry(input, anchor);
 }

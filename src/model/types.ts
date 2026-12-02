@@ -196,6 +196,8 @@ export interface DrawingAnnotationSettings {
   screenAnchored?: boolean;
   screenX?: number;
   screenY?: number;
+  /** Clockwise emoji rotation in degrees; omitted means zero. */
+  rotation?: number;
   table?: DrawingAnnotationTable;
 }
 export interface FibLevelStyle {
