@@ -124,6 +124,31 @@ invalid (`null`, сохраняет последнюю допустимую prev
 разделители таблицы задаются одной `hitSegment`-целью по всей границе, а не повторяющимися конечными
 hit-элементами.
 
+## Совместимость старых клиентов и граница rollback
+
+Новый клиент читает legacy ellipse2 без преобразования и записи. Oriented ellipse3 и новые
+rotation/opposed поля требуют совместимого нового клиента. По read-only аудиту 0.3.56
+(`main c99871c`) против actual payload 0.3.57, ellipse3 с известным именем отвергается старым
+`DriveError: remote-invalid`; rotation/opposed отвергаются как `unsupported-format`. Новый
+validDrawingPointCount не меняет поведение уже установленного старого клиента.
+
+Обычные проверенные download/publish маршруты parent/slots с входящим новым payload и own-slot
+маршрут с тем же head дали нулевые writer/local/checkpoint записи и неизменные raw payload bytes.
+Эти результаты подтверждают защиту данных в обычных upgrade-потоках; они не доказывают универсальную
+остановку публикации всеми старыми клиентами.
+
+Отдельный существующий rollback-сценарий: старая association уже знает FOREIGN new head, старый
+валидный локальный backup dirty и own slot отсутствует. Metadata-only dirty publish пропускает
+foreign body, создаёт own head на основе известной metadata и продвигает head set; foreign file
+bytes сохраняются. Поэтому нельзя обещать всем старым клиентам ни never-publish, ни неизменность
+head set. Это граница существующего rollback-протокола, не новая миграция старых данных. Новый major
+schema, sync-протокол или изменение старого кода здесь не вводятся.
+
+Перед rollback или mixed-version операциями обновить участвующие клиенты и сохранить backup.
+Публичный выпуск 0.3.57 не заявляет универсальный old-format pause. Адреса проверенного старого
+baseline: reader-guard 30–42/152–160, device-slot-sync 282–324, device-slot-model 472–475,
+device-slot-store 231–238; их смысл ограничен этим аудитом.
+
 ## Матрица 85 инструментов
 
 «Опоры» описывает текущее приложение. «Элементы» — обычное завершённое выделение эталона. Для
