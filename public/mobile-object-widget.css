@@ -1,6 +1,6 @@
-.mobile-object-widget {
+.mobile-object-widget,
+.favorite-drawing-widget {
   position: fixed;
-  z-index: 155;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
@@ -15,7 +15,11 @@
   background: var(--surface-raised, #1e222d);
   box-shadow: 0 4px 18px #0006;
 }
+.mobile-object-widget {
+  z-index: 155;
+}
 .mobile-object-widget button,
+.favorite-drawing-widget button,
 .mobile-object-widget select,
 .mobile-object-color {
   display: inline-flex;
@@ -28,10 +32,12 @@
   border-radius: 4px;
   font-size: 13px;
 }
-.mobile-object-widget button {
+.mobile-object-widget button,
+.favorite-drawing-widget button {
   padding: 0;
 }
-.mobile-object-widget button > svg {
+.mobile-object-widget button > svg,
+.favorite-drawing-widget button > svg {
   width: 24px;
   height: 24px;
   flex: 0 0 24px;
@@ -67,13 +73,15 @@
 html[data-theme] .mobile-object-widget select {
   background-image: none;
 }
-.mobile-object-handle {
+.mobile-object-handle,
+.favorite-drawing-handle {
   cursor: grab;
   touch-action: none;
   user-select: none;
   font-size: 24px !important;
 }
-.mobile-object-handle:active {
+.mobile-object-handle:active,
+.favorite-drawing-handle:active {
   cursor: grabbing;
 }
 .mobile-object-color {
@@ -109,6 +117,7 @@ html[data-theme] .mobile-object-widget select {
 }
 @media (min-width: 801px) and (pointer: fine) {
   .mobile-object-widget button,
+  .favorite-drawing-widget button,
   .mobile-object-widget select,
   .mobile-object-color {
     min-width: 32px;
