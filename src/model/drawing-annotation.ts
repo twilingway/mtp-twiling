@@ -7,6 +7,7 @@ import type {
 } from "./types.js";
 
 export const ANNOTATION_TOOLS = [
+  "emoji",
   "text",
   "note",
   "priceNote",
@@ -38,6 +39,14 @@ export function isAnnotationTool(tool: string): tool is AnnotationTool {
 /** Defaults belong to a newly created object; existing drawings are never migrated in place. */
 export function annotationDefaults(tool: DrawingTool): DrawingSettings {
   if (!isAnnotationTool(tool)) return {};
+  if (tool === "emoji")
+    return {
+      text: "😀",
+      fontSize: 32,
+      textAlign: "center",
+      textVertical: "center",
+      annotation: { backgroundOpacity: 0, borderWidth: 0, wrap: false }
+    };
   const whiteBox = tool === "note" || tool === "pin" || tool === "table" || tool === "signpost";
   const cyan = tool === "callout";
   return {

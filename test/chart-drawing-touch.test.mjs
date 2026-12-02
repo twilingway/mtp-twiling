@@ -311,6 +311,7 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     "../../model/selected-instrument.js": { selectedMarketRow: () => null },
     "../../charts/navigation.js": load("charts/navigation.ts"),
     "./chart-lifecycle.js": {},
+    "./drawing-market-context.js": load("screens/terminal/drawing-market-context.ts"),
     "./ChartCanvas.js": {},
     "./visible-drawings.js": load("screens/terminal/visible-drawings.ts"),
     "./chart-native-pan.js": load("screens/terminal/chart-native-pan.ts"),

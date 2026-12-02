@@ -18,6 +18,7 @@ import { DrawingLineControls } from "./controls/DrawingLineControls.js";
 import { OpacityControl } from "./controls/OpacityControl.js";
 import { draftNumber } from "./drawing-settings-model.js";
 import type { DraftSettings } from "./drawing-settings-model.js";
+import { DrawingStudyFields } from "./DrawingStudyFields.js";
 type CheckKey = "trendLine" | "oneColor" | "fill" | "reverse" | "prices" | "labels" | "textEnabled";
 type Change = <K extends keyof DraftSettings>(key: K, value: DraftSettings[K]) => void;
 const fontSizes = Array.from({ length: 72 }, (_, index) => index + 1);
@@ -228,6 +229,12 @@ export function DrawingStyleFields({
           {name === "fibonacciSpiral" && checked("reverse", t("Против часовой стрелки"))}
         </>
       )}
+      <DrawingStudyFields
+        name={name}
+        color={settings.color}
+        study={settings.study}
+        onChange={(study) => change("study", study)}
+      />
       <div className="setting-row">
         {checked("textEnabled", t("Текст"))}
         <input

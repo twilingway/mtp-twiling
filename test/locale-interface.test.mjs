@@ -22,6 +22,11 @@ function load(relative) {
   if (/services[/\\]storage(?:-db)?\.ts$/.test(filename)) return {};
   if (modules.has(filename)) return modules.get(filename).exports;
   const module = { exports: {} };
+  if (filename.endsWith(".json")) {
+    module.exports = { __esModule: true, default: JSON.parse(readFileSync(filename, "utf8")) };
+    modules.set(filename, module);
+    return module.exports;
+  }
   modules.set(filename, module);
   const output = ts.transpileModule(readFileSync(filename, "utf8"), {
     fileName: filename,

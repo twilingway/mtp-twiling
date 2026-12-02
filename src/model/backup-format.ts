@@ -1,5 +1,6 @@
 import { TOOL_NAMES } from "./drawing-model.js";
 import { validDrawingPointCount } from "./drawing-tool-policy.js";
+import { isDrawingStudySettings } from "./drawing-study-validation.js";
 import {
   ANNOTATION_LIMITS,
   isAnnotationTool,
@@ -109,6 +110,7 @@ export function isDrawingSettings(value: unknown): value is DrawingSettings {
     isRecord(value) &&
     fields(value, {
       annotation: isDrawingAnnotationSettings,
+      study: isDrawingStudySettings,
       color,
       width: numberBetween(1, 5),
       lineStyle,

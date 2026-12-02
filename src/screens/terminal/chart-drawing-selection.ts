@@ -5,6 +5,7 @@ import {
   type SelectionBox
 } from "../../model/drawing-selection.js";
 import type { ChartAdapter } from "../../charts/adapter.js";
+import type { DrawingGeometryOptions } from "../../model/drawing-model.js";
 
 interface SelectionEvent {
   pointerId: number;
@@ -28,6 +29,7 @@ interface SelectionBridge {
   enabled(): boolean;
   hit(point: PixelPoint): boolean;
   drawings(): readonly Drawing[];
+  geometryOptions?(): DrawingGeometryOptions;
   show(box: SelectionBox | null): void;
   select(ids: string[]): void;
   closeMenu(): void;
@@ -89,7 +91,8 @@ export function createDrawingSelection(bridge: SelectionBridge) {
             box,
             (p) => active.chart.pointToPixel(p),
             size.width,
-            size.height
+            size.height,
+            bridge.geometryOptions?.()
           )
         : null;
     release();

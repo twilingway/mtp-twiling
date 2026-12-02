@@ -3,7 +3,7 @@ import test from "node:test";
 import { sourceLoader } from "./helpers/market-source-loader.mjs";
 
 const load = sourceLoader();
-const { paintDrawings, TOOL_NAMES } = load("model/drawing-model.ts");
+const { paintDrawings, drawingGeometry, TOOL_NAMES } = load("model/drawing-model.ts");
 const { drawingPointCount } = load("model/drawing-tool-policy.ts");
 const { isAnnotationTool } = load("model/drawing-annotation.ts");
 const { validateBackup } = load("model/backup-format.ts");
@@ -28,7 +28,10 @@ function drawing(name, settings = {}) {
   const points = [
     ...rectPoints,
     { timestamp: 100, value: 210 },
-    { timestamp: 180, value: 80 }
+    { timestamp: 180, value: 80 },
+    { timestamp: 120, value: 110 },
+    { timestamp: 200, value: 90 },
+    { timestamp: 230, value: 120 }
   ].slice(0, count);
   return {
     id: name,
@@ -94,9 +97,13 @@ test("rectangle text uses its center and selected edges with independent size an
 test("line and shape tools paint a caption; legacy drawings follow the outline and can hide captions", () => {
   for (const name of Object.keys(TOOL_NAMES).filter((tool) => !isAnnotationTool(tool))) {
     const item = drawing(name);
-    assert.deepEqual(paint(item).text[0].slice(0, 2), [note, lineColor], name);
-    assert.equal(paint(drawing(name, { textColor })).text[0][1], textColor, name);
-    assert.deepEqual(paint(drawing(name, { textEnabled: false })).text, [], name);
+    const caption = (result) => result.text.find(([text]) => text === note);
+    assert.deepEqual(caption(paint(item))?.slice(0, 2), [note, lineColor], name);
+    assert.equal(caption(paint(drawing(name, { textColor })))?.[1], textColor, name);
+    const hidden = paint(drawing(name, { textEnabled: false }));
+    assert.equal(caption(hidden), undefined, name);
+    // Data availability labels remain visible independently of user captions.
+    if (!drawingGeometry(item, project, 250, 200)?.study) assert.deepEqual(hidden.text, [], name);
   }
   assert.deepEqual(
     paint({

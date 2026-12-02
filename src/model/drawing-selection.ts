@@ -1,4 +1,6 @@
 import { drawingGeometry } from "./drawing-model.js";
+import type { DrawingGeometryOptions } from "./drawing-model.js";
+import { studyLabels, studyLabelBounds } from "./drawing-study-paint.js";
 import { annotationPolygonContains } from "./drawing-annotation-outline.js";
 import { rectangleEdges, visibleSegment } from "./drawing-screen-geometry.js";
 import type { Drawing, DrawingPoint, PixelPoint } from "./types.js";
@@ -85,7 +87,8 @@ export function selectDrawingsInBox(
   box: SelectionBox,
   project: (point: DrawingPoint) => PixelPoint | null,
   width: number,
-  height: number
+  height: number,
+  options: DrawingGeometryOptions = {}
 ): string[] {
   const clipped = normalizeSelectionBox(
     { x: box.left, y: box.top },
@@ -97,9 +100,22 @@ export function selectDrawingsInBox(
   const selected = new Set<string>();
   for (const drawing of drawings) {
     if (drawing.visible === false || selected.has(drawing.id)) continue;
-    const geometry = drawingGeometry(drawing, project, width, height);
+    const geometry = drawingGeometry(drawing, project, width, height, options);
     if (!geometry) continue;
     let intersects = geometry.lines.some(([a, b]) => segmentIntersects(clipped, a, b));
+    if (!intersects && geometry.study) {
+      intersects =
+        geometry.points.some(
+          (point) =>
+            point.x >= clipped.left &&
+            point.x <= clipped.right &&
+            point.y >= clipped.top &&
+            point.y <= clipped.bottom
+        ) ||
+        studyLabels(geometry.study, geometry.style).some((label) =>
+          rectangleIntersects(clipped, studyLabelBounds(label, geometry.style, options))
+        );
+    }
     const annotation = geometry.annotation;
     if (!intersects && annotation) {
       intersects = [annotation.body, annotation.marker].some(
@@ -124,7 +140,12 @@ export function selectDrawingsInBox(
           });
         });
     }
-    if (!intersects && geometry.style.fill && geometry.style.opacity > 0) {
+    if (
+      !intersects &&
+      geometry.style.fill &&
+      geometry.style.opacity > 0 &&
+      geometry.study?.hitFills !== false
+    ) {
       if (geometry.analysis)
         intersects = geometry.analysis.fills.some((fill) =>
           polygonIntersects(clipped, fill.points, fill.hole)

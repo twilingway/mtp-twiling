@@ -26,9 +26,9 @@ import { persistTechnicalPaneLayout } from "./technical-indicator-actions.js";
 import type { TerminalPreferences } from "./state.js";
 import { drawingHandleRadius } from "./chart-drawing-touch.js";
 import { observeChartAdapterReady } from "./chart-adapter-ready.js";
-import { chartPriceFormat } from "../../charts/price-format.js";
 import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 import { workspaceViewReady } from "../../charts/view-camera.js";
+import { drawingMarketContext } from "./drawing-market-context.js";
 
 function technicalInputs(preferences: TerminalPreferences) {
   const instances = preferences.technicalIndicators ?? [];
@@ -197,17 +197,11 @@ export function useChartCanvas(
             ),
             {
               measureText: annotationMeasureText,
+              market: drawingMarketContext(controller),
               hoveredId: current.hoveredDrawingId ?? null,
               selectedIds: current.selectedObjects ?? [],
-              formatPrice: (value) =>
-                value.toFixed(
-                  chartPriceFormat(
-                    selectedMarketRow(current.rows, current.preferences) ?? {
-                      symbol: "",
-                      step: null
-                    }
-                  ).precision
-                )
+              previewDrawing: current.activeTool ? current.preview : null,
+              formatPrice: drawingMarketContext(controller).formatPrice ?? String
             }
           );
           if (layer === "front") drawingProjection?.dispatchEvent(new Event("change"));

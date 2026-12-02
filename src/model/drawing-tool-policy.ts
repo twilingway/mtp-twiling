@@ -1,4 +1,6 @@
 import type { DrawingTool } from "./types.js";
+import { isStudyTool } from "./drawing-study-types.js";
+import { CHART_PATTERN_TOOLS, isChartPatternTool } from "./drawing-chart-pattern-types.js";
 
 export const MAX_DRAWING_POINTS = 2048;
 export const ANALYTICAL_TOOLS = [
@@ -47,17 +49,22 @@ export function isFreehandTool(tool: DrawingTool): boolean {
   return tool === "brush" || tool === "highlighter";
 }
 export function isVertexTool(tool: DrawingTool): boolean {
-  return tool === "path" || tool === "polyline";
+  return tool === "path" || tool === "polyline" || tool === "ghostFeed";
 }
 export function drawingPointCount(tool: DrawingTool): number | null {
+  if (isChartPatternTool(tool)) return CHART_PATTERN_TOOLS[tool].count;
   if (isFreehandTool(tool) || isVertexTool(tool)) return null;
   if (
     [
       "horizontalStraightLine",
+      "crossLine",
+      "anchoredVwap",
+      "anchoredVolumeProfile",
       "horizontalRayLine",
       "verticalStraightLine",
       "arrowUp",
       "arrowDown",
+      "emoji",
       "text",
       "pin",
       "table",
@@ -71,6 +78,16 @@ export function drawingPointCount(tool: DrawingTool): number | null {
   if (
     [
       "rotatedRectangle",
+      "parallelChannel",
+      "flatTopBottom",
+      "disjointChannel",
+      "pitchfork",
+      "schiffPitchfork",
+      "modifiedSchiffPitchfork",
+      "insidePitchfork",
+      "longPosition",
+      "shortPosition",
+      "projection",
       "triangle",
       "arc",
       "quadraticCurve",
@@ -89,6 +106,16 @@ export function validDrawingPointCount(tool: DrawingTool, count: number): boolea
   return required === null ? count >= 2 && count <= MAX_DRAWING_POINTS : count === required;
 }
 export function drawingSupportsFill(tool: DrawingTool): boolean {
+  if (isChartPatternTool(tool))
+    return [
+      "xabcdPattern",
+      "cypherPattern",
+      "headAndShoulders",
+      "trianglePattern",
+      "timeCycles"
+    ].includes(tool);
+  if (isStudyTool(tool))
+    return !["infoLine", "trendAngle", "crossLine", "anchoredVwap"].includes(tool);
   if (analyticalSupportsLevels(tool)) return true;
   return [
     "rectangle",

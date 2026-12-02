@@ -17,6 +17,7 @@ import type { TerminalController } from "./controller.js";
 import { annotationDefaults, isAnnotationTool } from "../../model/drawing-annotation.js";
 import { validCreationDraft } from "./drawing-creation-draft.js";
 import { annotationNeedsCreationEditor } from "./drawings/annotation-edit-policy.js";
+import { stripDrawingPattern } from "../../model/drawing-study-template.js";
 
 type PlotPointer = PointerEvent<HTMLDivElement>;
 
@@ -70,6 +71,7 @@ export function createDrawingInput(
     const current = controller.getSnapshot();
     const defaults = annotationDefaults(tool);
     const template = current.preferences.chartSettings.drawingTemplates?.[`default:${tool}`];
+    const templateSettings = template?.settings && stripDrawingPattern(template.settings);
     const first = placements[0],
       end = pixel ?? placements.at(-1),
       size = isAnnotationTool(tool) ? controller.chart?.plotSize() : undefined;
@@ -79,11 +81,11 @@ export function createDrawingInput(
       levelStyles: structuredClone(
         isAnalyticalTool(tool) ? analyticalDefaultLevelStyles(tool) : DEFAULT_FIB_LEVELS
       ),
-      ...template?.settings,
+      ...templateSettings,
       ...(isAnnotationTool(tool) && {
         annotation: {
           ...defaults.annotation,
-          ...template?.settings?.annotation,
+          ...templateSettings?.annotation,
           ...(first &&
             size && {
               screenX: Math.max(0, Math.min(1, first.x / size.width)),
@@ -101,10 +103,12 @@ export function createDrawingInput(
     const current = controller.getSnapshot(),
       tool = current.activeTool;
     if (!tool || scope !== scopeKey()) return cancel();
+    const template = current.preferences.chartSettings.drawingTemplates?.[`default:${tool}`];
     const candidate: unknown = {
       id: crypto.randomUUID(),
       name: tool,
-      ...current.preferences.chartSettings.drawingTemplates?.[`default:${tool}`],
+      ...template,
+      ...(template?.settings && { settings: stripDrawingPattern(template.settings) }),
       points: editDrawingAnchors(
         tool,
         points,

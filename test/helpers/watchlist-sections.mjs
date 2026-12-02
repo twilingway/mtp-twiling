@@ -20,6 +20,11 @@ export function sourceModules(overrides = {}) {
     if (Object.hasOwn(overrides, relative)) return overrides[relative];
     if (cache.has(file)) return cache.get(file).exports;
     const module = { exports: {} };
+    if (file.endsWith(".json")) {
+      module.exports = { __esModule: true, default: JSON.parse(readFileSync(file, "utf8")) };
+      cache.set(file, module);
+      return module.exports;
+    }
     cache.set(file, module);
     const output = ts.transpileModule(readFileSync(file, "utf8"), {
       compilerOptions: {

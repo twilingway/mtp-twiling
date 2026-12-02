@@ -1,13 +1,13 @@
 import { intlLocale } from "../i18n/preferences.js";
 import { paintAreaText, paintLineText } from "./drawing-line-text.js";
 import { drawingGeometry } from "./drawing-model.js";
-import type { DrawingProjector, FibGeometry } from "./drawing-model.js";
+import type { DrawingProjector, FibGeometry, DrawingGeometryOptions } from "./drawing-model.js";
 import type { DrawingDraft, LineStyle } from "./types.js";
 import { drawingHandleIndices } from "./drawing-tool-policy.js";
 import { annotationMeasureText } from "./drawing-annotation-measure.js";
 import { paintAnnotation } from "./drawing-annotation-paint.js";
 import { paintDrawingAnalysis } from "./drawing-analysis-paint.js";
-import type { AnnotationLayoutOptions } from "./drawing-annotation-layout.js";
+import { paintDrawingStudy } from "./drawing-study-paint.js";
 function fibLabelPosition(
   g: FibGeometry,
   side: "left" | "center" | "right",
@@ -27,9 +27,10 @@ export function paintDrawings(
   height: number,
   selected: string | null,
   handleRadius = 5,
-  options: Omit<AnnotationLayoutOptions, "selected" | "hovered"> & {
+  options: Omit<DrawingGeometryOptions, "selected" | "hovered"> & {
     hoveredId?: string | null;
     selectedIds?: readonly string[];
+    previewDrawing?: DrawingDraft | null;
   } = {}
 ) {
   ctx.save();
@@ -47,7 +48,8 @@ export function paintDrawings(
       ...options,
       measureText: options.measureText ?? annotationMeasureText,
       selected: !!d.id && selectedIds.has(d.id),
-      hovered: d.id === options.hoveredId
+      hovered: d.id === options.hoveredId,
+      preview: options.previewDrawing === d
     });
     if (!g) continue;
     ctx.globalCompositeOperation = "source-over";
@@ -170,6 +172,8 @@ export function paintDrawings(
       }
     } else if (g.analysis) {
       paintDrawingAnalysis(ctx, g.analysis, g.style, width, height);
+    } else if (g.study) {
+      paintDrawingStudy(ctx, g.study, g.style, width, height);
     } else if (g.shape) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";

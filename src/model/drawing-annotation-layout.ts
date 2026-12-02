@@ -1,6 +1,7 @@
 import { annotationTableDimensions, isAnnotationTool } from "./drawing-annotation.js";
 import { annotationOutline } from "./drawing-annotation-outline.js";
 import type { AnnotationTool, DrawingDraft, PixelPoint } from "./types.js";
+import { EMOJI_FONT_FAMILY } from "./emoji-font.js";
 
 export interface AnnotationBounds {
   left: number;
@@ -12,6 +13,7 @@ export interface AnnotationFont {
   size: number;
   bold: boolean;
   italic: boolean;
+  emoji?: boolean;
 }
 export type AnnotationMeasure = (text: string, font: AnnotationFont) => number;
 export interface AnnotationTextLine {
@@ -55,7 +57,9 @@ export interface AnnotationHitOptions extends Omit<AnnotationLayoutOptions, "sel
 export const deterministicMeasureText: AnnotationMeasure = (text, font) =>
   Array.from(text).length * font.size * 0.6;
 export const annotationFontCss = (font: AnnotationFont): string =>
-  `${font.italic ? "italic " : ""}${font.bold ? "bold " : ""}${font.size}px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif`;
+  font.emoji
+    ? `${font.size}px ${EMOJI_FONT_FAMILY}`
+    : `${font.italic ? "italic " : ""}${font.bold ? "bold " : ""}${font.size}px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif`;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const rect = (x: number, y: number, width: number, height: number): AnnotationBounds => ({
@@ -216,9 +220,10 @@ export function annotationLayout(
   const style = drawing.settings ?? {},
     settings = style.annotation ?? {};
   const font: AnnotationFont = {
-    size: style.fontSize ?? 14,
+    size: style.fontSize ?? (drawing.name === "emoji" ? 32 : 14),
     bold: settings.bold ?? false,
-    italic: settings.italic ?? false
+    italic: settings.italic ?? false,
+    ...(drawing.name === "emoji" ? { emoji: true } : {})
   };
   const measure = options.measureText ?? deterministicMeasureText;
   const first = projected[0];
@@ -227,6 +232,40 @@ export function annotationLayout(
     : first;
   if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
   const kind = drawing.name;
+  if (kind === "emoji") {
+    const body = rect(
+      anchor.x - font.size / 2 - 3,
+      anchor.y - font.size / 2 - 3,
+      font.size + 6,
+      font.size + 6
+    );
+    return {
+      kind,
+      body,
+      bounds: body,
+      marker: null,
+      leader: null,
+      cells: [],
+      font,
+      background: false,
+      anchor,
+      outline: null,
+      price: null,
+      handles: [{ index: 0, point: anchor }],
+      text:
+        style.textEnabled === false
+          ? []
+          : [
+              {
+                x: anchor.x,
+                y: anchor.y - font.size / 2,
+                text: style.text ?? "😀",
+                align: "center",
+                maxWidth: font.size
+              }
+            ]
+    };
+  }
   const marker = ["pin", "signpost", "flag"].includes(kind)
     ? kind === "pin"
       ? rect(anchor.x - 11.5, anchor.y - 29, 23, 29)

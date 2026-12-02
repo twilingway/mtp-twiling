@@ -21,6 +21,7 @@ import { DrawingCoordinatesFields } from "./DrawingCoordinatesFields.js";
 import { DrawingVisibilityFields } from "./DrawingVisibilityFields.js";
 import { LockIcon } from "../VisibilityIcon.js";
 import { annotationScreenSettings } from "../chart-drawing-drag.js";
+import { retainDrawingPattern } from "../../../model/drawing-study-template.js";
 
 export function DrawingSettingsDialog() {
   const { state } = useTerminal();
@@ -160,7 +161,10 @@ function DrawingSettingsForm({
   const applyTemplate = (template: DrawingTemplate) =>
     setDraft((previous) => ({
       ...previous,
-      settings: initialSettings({ ...template, name: previous.name }),
+      settings: retainDrawingPattern(
+        initialSettings({ ...template, name: previous.name }),
+        previous.settings
+      ),
       visibility: { ...defaultVisibility(), ...structuredClone(template.visibility) }
     }));
   const setColor = (color: string) => {
@@ -257,7 +261,15 @@ function DrawingSettingsForm({
           <DrawingTemplateMenu
             getDrawing={candidate}
             onApply={applyTemplate}
-            onReset={() => setDraft({ ...draft, settings: initialSettings({ name: draft.name }) })}
+            onReset={() =>
+              setDraft((previous) => ({
+                ...previous,
+                settings: retainDrawingPattern(
+                  initialSettings({ name: previous.name }),
+                  previous.settings
+                )
+              }))
+            }
           />
           <span />
           <button type="button" onClick={close}>

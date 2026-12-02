@@ -1,4 +1,5 @@
 import type { ChartSettings, DrawingTool } from "./types.js";
+import { CHART_PATTERN_TOOLS } from "./drawing-chart-pattern-types.js";
 
 export type DrawingTarget = "drawings" | "indicators" | "all";
 export type DrawingCursor = "crosshair" | "dot" | "arrow" | "demonstration" | "eraser";
@@ -84,6 +85,31 @@ export function isDrawingToolbarSettings(value: unknown): value is DrawingToolba
   return true;
 }
 export const TOOL_GROUP: Partial<Record<DrawingTool, string>> = {
+  ...Object.fromEntries(Object.keys(CHART_PATTERN_TOOLS).map((tool) => [tool, "patterns"])),
+  emoji: "symbols",
+  infoLine: "lines",
+  trendAngle: "lines",
+  crossLine: "lines",
+  parallelChannel: "lines",
+  regressionTrend: "lines",
+  flatTopBottom: "lines",
+  disjointChannel: "lines",
+  pitchfork: "lines",
+  schiffPitchfork: "lines",
+  modifiedSchiffPitchfork: "lines",
+  insidePitchfork: "lines",
+  longPosition: "forecast",
+  shortPosition: "forecast",
+  forecast: "forecast",
+  barsPattern: "forecast",
+  ghostFeed: "forecast",
+  projection: "forecast",
+  anchoredVwap: "forecast",
+  fixedRangeVolumeProfile: "forecast",
+  anchoredVolumeProfile: "forecast",
+  priceRange: "forecast",
+  dateRange: "forecast",
+  dateAndPriceRange: "forecast",
   text: "annotation",
   note: "annotation",
   priceNote: "annotation",

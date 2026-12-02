@@ -3,7 +3,8 @@
   z-index: 155;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  box-sizing: border-box;
   width: max-content;
   max-width: calc(100vw - 12px);
   gap: 1px;
@@ -26,6 +27,32 @@
   border: 0;
   border-radius: 4px;
   font-size: 13px;
+}
+.mobile-object-widget button {
+  padding: 0;
+}
+.mobile-object-widget button > svg {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  pointer-events: none;
+}
+.mobile-object-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 1px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.mobile-object-actions::-webkit-scrollbar {
+  display: none;
+}
+.mobile-object-actions :focus-visible {
+  outline-offset: -2px;
 }
 .mobile-object-widget select {
   width: 44px;

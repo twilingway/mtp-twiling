@@ -37,6 +37,8 @@ function panelFixture() {
     "screens/terminal/use-extra-study-data.js": {
       useExtraStudyData: () => ({ data: {}, calendar: {} })
     },
+    "screens/terminal/use-drawing-profile-data.js": { useDrawingProfileData: noop },
+    "screens/terminal/use-emoji-font.js": { useEmojiFont: noop },
     "screens/terminal/SupplementalStudyStatus.js": {
       SupplementalStudyStatusContext: { Provider: Symbol("provider") }
     },

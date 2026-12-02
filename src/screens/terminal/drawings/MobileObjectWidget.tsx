@@ -234,128 +234,132 @@ export function MobileObjectWidget({ mobile = false }: { mobile?: boolean } = {}
       >
         <span aria-hidden="true">⠿</span>
       </button>
-      {drawing && style && (
-        <>
-          {!annotation && (
-            <label className="mobile-object-color" title={t("Цвет линий")}>
-              <span aria-hidden="true">╱</span>
+      <div className="mobile-object-actions">
+        {drawing && style && (
+          <>
+            {!annotation && (
+              <label className="mobile-object-color" title={t("Цвет линий")}>
+                <span aria-hidden="true">╱</span>
+                <input
+                  type="color"
+                  aria-label={t("Цвет линий")}
+                  value={style.color}
+                  onChange={(event) => change(widgetLineColor(drawing, event.currentTarget.value))}
+                />
+              </label>
+            )}
+            <label className="mobile-object-color" title={t("Цвет текста")}>
+              <span aria-hidden="true">T</span>
               <input
                 type="color"
-                aria-label={t("Цвет линий")}
-                value={style.color}
-                onChange={(event) => change(widgetLineColor(drawing, event.currentTarget.value))}
+                aria-label={t("Цвет текста")}
+                value={style.textColor ?? style.color}
+                onChange={(event) => change({ textColor: event.currentTarget.value })}
               />
             </label>
-          )}
-          <label className="mobile-object-color" title={t("Цвет текста")}>
-            <span aria-hidden="true">T</span>
-            <input
-              type="color"
-              aria-label={t("Цвет текста")}
-              value={style.textColor ?? style.color}
-              onChange={(event) => change({ textColor: event.currentTarget.value })}
-            />
-          </label>
-          {annotation ? (
-            <>
-              <button
-                type="button"
-                aria-label={t(drawing.name === "priceLabel" ? "Настройки" : "Редактировать текст")}
-                onClick={() => controller.setDialog("drawing-settings")}
-              >
-                ✎
-              </button>
-              <select
-                aria-label={t("Размер шрифта")}
-                value={style.fontSize}
-                onChange={(event) => change({ fontSize: Number(event.currentTarget.value) })}
-              >
-                {[...new Set([10, 12, 14, 16, 18, 20, 24, 28, 32, 48, 72, style.fontSize])]
-                  .sort((a, b) => a - b)
-                  .map((size) => (
-                    <option key={size} value={size}>
-                      {size}px
+            {annotation ? (
+              <>
+                <button
+                  type="button"
+                  aria-label={t(
+                    drawing.name === "priceLabel" ? "Настройки" : "Редактировать текст"
+                  )}
+                  onClick={() => controller.setDialog("drawing-settings")}
+                >
+                  ✎
+                </button>
+                <select
+                  aria-label={t("Размер шрифта")}
+                  value={style.fontSize}
+                  onChange={(event) => change({ fontSize: Number(event.currentTarget.value) })}
+                >
+                  {[...new Set([10, 12, 14, 16, 18, 20, 24, 28, 32, 48, 72, style.fontSize])]
+                    .sort((a, b) => a - b)
+                    .map((size) => (
+                      <option key={size} value={size}>
+                        {size}px
+                      </option>
+                    ))}
+                </select>
+              </>
+            ) : (
+              <>
+                <select
+                  aria-label={t("Толщина линии")}
+                  value={style.width}
+                  onChange={(event) => change({ width: Number(event.currentTarget.value) })}
+                >
+                  {[1, 2, 3, 4, 5].map((width) => (
+                    <option key={width} value={width}>
+                      {width}px
                     </option>
                   ))}
-              </select>
-            </>
-          ) : (
-            <>
-              <select
-                aria-label={t("Толщина линии")}
-                value={style.width}
-                onChange={(event) => change({ width: Number(event.currentTarget.value) })}
-              >
-                {[1, 2, 3, 4, 5].map((width) => (
-                  <option key={width} value={width}>
-                    {width}px
+                </select>
+                <select
+                  aria-label={t("Стиль линии")}
+                  value={style.lineStyle}
+                  onChange={(event) => {
+                    const lineStyle = event.currentTarget.value;
+                    if (lineStyle === "solid" || lineStyle === "dashed" || lineStyle === "dotted")
+                      change({ lineStyle });
+                  }}
+                >
+                  <option value="solid" aria-label={t("Линия")}>
+                    ━━
                   </option>
-                ))}
-              </select>
-              <select
-                aria-label={t("Стиль линии")}
-                value={style.lineStyle}
-                onChange={(event) => {
-                  const lineStyle = event.currentTarget.value;
-                  if (lineStyle === "solid" || lineStyle === "dashed" || lineStyle === "dotted")
-                    change({ lineStyle });
-                }}
-              >
-                <option value="solid" aria-label={t("Линия")}>
-                  ━━
-                </option>
-                <option value="dashed" aria-label={t("Штриховой пунктир")}>
-                  ┄┄
-                </option>
-                <option value="dotted" aria-label={t("Точечный пунктир")}>
-                  ···
-                </option>
-              </select>
-            </>
-          )}
-        </>
-      )}
-      {drawing && (
+                  <option value="dashed" aria-label={t("Штриховой пунктир")}>
+                    ┄┄
+                  </option>
+                  <option value="dotted" aria-label={t("Точечный пунктир")}>
+                    ···
+                  </option>
+                </select>
+              </>
+            )}
+          </>
+        )}
+        {drawing && (
+          <button
+            type="button"
+            aria-label={t("Настройки")}
+            title={t("Настройки")}
+            onClick={() => controller.setDialog("drawing-settings")}
+          >
+            <DrawingToolIcon name="settings" />
+          </button>
+        )}
         <button
           type="button"
-          aria-label={t("Настройки")}
-          title={t("Настройки")}
-          onClick={() => controller.setDialog("drawing-settings")}
+          aria-label={t(
+            globalLock
+              ? "Разблокировать объекты рисования"
+              : locked
+                ? "Разблокировать объект"
+                : "Заблокировать объект"
+          )}
+          aria-pressed={locked}
+          onClick={() => run(toggleToolbarLock(controller))}
         >
-          <DrawingToolIcon name="settings" />
+          <DrawingToolIcon name={locked ? "lock" : "unlock"} />
         </button>
-      )}
-      <button
-        type="button"
-        aria-label={t(
-          globalLock
-            ? "Разблокировать объекты рисования"
-            : locked
-              ? "Разблокировать объект"
-              : "Заблокировать объект"
-        )}
-        aria-pressed={locked}
-        onClick={() => run(toggleToolbarLock(controller))}
-      >
-        <DrawingToolIcon name={locked ? "lock" : "unlock"} />
-      </button>
-      <button
-        type="button"
-        aria-label={t("Удалить")}
-        onClick={() => run(controller.tools.deleteObject(id))}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          width="20"
-          height="20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
+        <button
+          type="button"
+          aria-label={t("Удалить")}
+          onClick={() => run(controller.tools.deleteObject(id))}
         >
-          <path d="M4 6h16M9 6V3h6v3M7 6l1 15h8l1-15M10 10v7m4-7v7" />
-        </svg>
-      </button>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+          >
+            <path d="M4 6h16M9 6V3h6v3M7 6l1 15h8l1-15M10 10v7m4-7v7" />
+          </svg>
+        </button>
+      </div>
       <button
         type="button"
         aria-label={t("Другие действия")}

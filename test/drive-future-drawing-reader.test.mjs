@@ -76,7 +76,7 @@ test.after(() => {
 
 test("all supported drawing kinds and historical fixtures retain exact readable projection", () => {
   const value = backup();
-  assert.equal(Object.keys(TOOL_NAMES).length, 47);
+  assert.equal(Object.keys(TOOL_NAMES).length, 85);
   const analyticalCounts = {
     fibonacciChannel: 3,
     fibonacciTimeZone: 2,
@@ -90,7 +90,45 @@ test("all supported drawing kinds and historical fixtures retain exact readable 
     gannBox: 2,
     gannFixedSquare: 2,
     gannSquare: 2,
-    gannFan: 2
+    gannFan: 2,
+    infoLine: 2,
+    trendAngle: 2,
+    crossLine: 1,
+    parallelChannel: 3,
+    regressionTrend: 2,
+    flatTopBottom: 3,
+    disjointChannel: 3,
+    pitchfork: 3,
+    schiffPitchfork: 3,
+    modifiedSchiffPitchfork: 3,
+    insidePitchfork: 3,
+    longPosition: 3,
+    shortPosition: 3,
+    forecast: 2,
+    projection: 3,
+    priceRange: 2,
+    dateRange: 2,
+    dateAndPriceRange: 2,
+    barsPattern: 2,
+    ghostFeed: 2,
+    anchoredVwap: 1,
+    fixedRangeVolumeProfile: 2,
+    anchoredVolumeProfile: 1,
+    emoji: 1,
+    xabcdPattern: 5,
+    cypherPattern: 5,
+    headAndShoulders: 7,
+    abcdPattern: 4,
+    trianglePattern: 4,
+    threeDrivesPattern: 7,
+    elliottImpulse: 6,
+    elliottCorrection: 4,
+    elliottTriangle: 6,
+    elliottDoubleCombo: 4,
+    elliottTripleCombo: 6,
+    cyclicLines: 2,
+    timeCycles: 2,
+    sineLine: 2
   };
   value.drawings = [
     {

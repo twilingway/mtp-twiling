@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Drawing, DrawingTemplate } from "../../../model/types.js";
 import { useTerminal } from "../context.js";
 import { ChevronIcon } from "./controls/ChevronIcon.js";
+import { stripDrawingPattern } from "../../../model/drawing-study-template.js";
 export function DrawingTemplateMenu({
   getDrawing,
   onApply,
@@ -46,7 +47,7 @@ export function DrawingTemplateMenu({
       return;
     }
     const template: DrawingTemplate = {
-      settings: structuredClone(item.settings),
+      settings: stripDrawingPattern(item.settings),
       ...(item.visibility ? { visibility: structuredClone(item.visibility) } : {})
     };
     try {
