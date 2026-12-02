@@ -198,6 +198,8 @@ export function useChartCanvas(
             {
               measureText: annotationMeasureText,
               market: drawingMarketContext(controller),
+              inverse: (x, y) =>
+                controller.chart?.pixelToPoint(x, y, { continuousTime: true }) ?? null,
               hoveredId: current.hoveredDrawingId ?? null,
               selectedIds: current.selectedObjects ?? [],
               previewDrawing: current.activeTool ? current.preview : null,

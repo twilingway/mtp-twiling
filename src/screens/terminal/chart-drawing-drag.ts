@@ -4,8 +4,18 @@ import { isAnnotationTool } from "../../model/drawing-annotation.js";
 import { drawingGeometry } from "../../model/drawing-model.js";
 import { isDrawing } from "../../model/backup-format.js";
 import type { DrawingAnnotationSettings } from "../../model/types.js";
+import { editDrawingControl } from "../../model/drawing-control-edit.js";
+import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
+import type { DrawingEditTarget } from "../../model/drawing-control-types.js";
+import type { DrawingDataContext } from "../../model/drawing-study-geometry.js";
 import type { ChartAdapter } from "../../charts/adapter.js";
-import type { Drawing, DrawingDraft, DrawingPoint, PixelPoint } from "../../model/types.js";
+import type {
+  ChartEngine,
+  Drawing,
+  DrawingDraft,
+  DrawingPoint,
+  PixelPoint
+} from "../../model/types.js";
 
 export function annotationScreenSettings(
   drawing: DrawingDraft,
@@ -35,7 +45,8 @@ export function annotationScreenSettings(
 export interface DrawingDrag {
   id: string;
   pointerId: number;
-  handle: number;
+  target: DrawingEditTarget;
+  controlPixel?: PixelPoint;
   start: PixelPoint;
   original: Drawing;
   pixels: (PixelPoint | null)[];
@@ -49,10 +60,71 @@ export function dragChartDrawing(
   pixel: PixelPoint,
   chart: ChartAdapter,
   drawingPoint: (pixel: PixelPoint, temporary: boolean) => DrawingPoint | null,
+  step: number | null,
+  market?: DrawingDataContext,
+  engine?: ChartEngine
+): Drawing | null {
+  if (![pixel.x, pixel.y, active.start.x, active.start.y].every(Number.isFinite)) return null;
+  // Returning to the gesture origin restores its exact persisted representation.
+  // Invalid moved projections still return null and preserve the last valid preview.
+  if (pixel.x === active.start.x && pixel.y === active.start.y) return active.original;
+  if (!active.clone) {
+    const size = chart.plotSize();
+    const target = active.target;
+    const positional =
+      target.kind !== "body" && !(target.kind === "derived" && target.tool === "emoji");
+    const controlPixel = positional
+      ? (active.controlPixel ??
+        (target.kind === "anchor"
+          ? drawingDragPixels(active.original.name, active.pixels, target.index, false)[
+              target.index
+            ]
+          : null))
+      : null;
+    const pointPixel = controlPixel
+      ? {
+          x: controlPixel.x + pixel.x - active.start.x,
+          y: controlPixel.y + pixel.y - active.start.y
+        }
+      : pixel;
+    const solved = editDrawingControl({
+      original: active.original,
+      target,
+      startPixel: controlPixel ?? active.start,
+      currentPixel: pointPixel,
+      snappedPoint: drawingPoint(pointPixel, false),
+      projection: {
+        pointToPixel: (point) => chart.pointToPixel(point),
+        pixelToPoint: (x, y) => chart.pixelToPoint(x, y, { continuousTime: true })
+      },
+      width: size.width,
+      height: size.height,
+      measureText: annotationMeasureText,
+      priceStep: step,
+      ...(engine === "kline" ? { pixelTolerance: 0.75 } : {}),
+      ...(market ? { market } : {})
+    });
+    if (solved !== undefined) {
+      const candidate = solved && { ...solved, id: active.id };
+      return isDrawing(candidate) ? candidate : null;
+    }
+    if (target.kind !== "body" && target.kind !== "annotation") return null;
+  }
+  const candidate = legacyDragChartDrawing(active, pixel, chart, drawingPoint, step);
+  return isDrawing(candidate) ? candidate : null;
+}
+
+/** Temporary settings bridge is deliberately limited to tagged annotation handles. */
+function legacyDragChartDrawing(
+  active: DrawingDrag,
+  pixel: PixelPoint,
+  chart: ChartAdapter,
+  drawingPoint: (pixel: PixelPoint, temporary: boolean) => DrawingPoint | null,
   step: number | null
-): Drawing {
+): Drawing | null {
   const original = active.original,
     annotation = original.settings?.annotation;
+  const handle = active.target.kind === "annotation" ? active.target.legacyHandle : -1;
   const delta = { x: pixel.x - active.start.x, y: pixel.y - active.start.y };
   const id = active.cloneId ?? active.id;
   const annotated = (patch: Partial<DrawingAnnotationSettings>): Drawing => ({
@@ -60,12 +132,17 @@ export function dragChartDrawing(
     id,
     settings: { ...original.settings, annotation: { ...annotation, ...patch } }
   });
-  if (!active.clone && original.name === "signpost" && active.handle === 1)
+  if (!active.clone && original.name === "signpost" && handle === 1)
     return annotated({
       offsetX: Math.max(-4000, Math.min(4000, (annotation?.offsetX ?? 0) + delta.x)),
       offsetY: Math.max(-4000, Math.min(4000, (annotation?.offsetY ?? -60) + delta.y))
     });
-  if (!active.clone && original.name === "table" && active.handle > 0) {
+  if (
+    !active.clone &&
+    original.name === "table" &&
+    Number.isInteger(handle) &&
+    (handle === 1 || handle >= 100)
+  ) {
     const size = chart.plotSize();
     const layout = drawingGeometry(
       original,
@@ -88,13 +165,13 @@ export function dragChartDrawing(
         .map((cell) => cell.bounds.bottom - cell.bounds.top);
       const width = layout.body.right - layout.body.left,
         height = layout.body.bottom - layout.body.top;
-      if (active.handle === 1)
+      if (handle === 1)
         return annotated({
           width: Math.max(columns.length * 24, Math.min(1600, width + delta.x)),
           height: Math.max(rows.length * 16, Math.min(1200, height + delta.y))
         });
-      const row = active.handle >= 200,
-        index = active.handle - (row ? 200 : 100),
+      const row = handle >= 200,
+        index = handle - (row ? 200 : 100),
         sizes = row ? rows : columns;
       const first = sizes[index],
         next = sizes[index + 1],
@@ -135,17 +212,24 @@ export function dragChartDrawing(
       }
     };
   }
-  const pixels = drawingDragPixels(original.name, active.pixels, active.handle, active.clone);
-  const points = original.points.map((point, i) => {
-    if (!active.clone && active.handle >= 0 && active.handle !== i) return point;
-    const start = pixels[i];
-    const moved = start
-      ? ((!active.clone && active.handle >= 0
-          ? drawingPoint({ x: start.x + delta.x, y: start.y + delta.y }, false)
-          : chart.pixelToPoint(start.x + delta.x, start.y + delta.y)) ?? point)
-      : point;
-    return moved === point ? point : { ...moved, value: roundPriceToStep(moved.value, step) };
-  });
+  const pixels = drawingDragPixels(original.name, active.pixels, handle, active.clone);
+  const points: DrawingPoint[] = [];
+  for (const [index, point] of original.points.entries()) {
+    if (!active.clone && handle >= 0 && handle !== index) {
+      points.push(point);
+      continue;
+    }
+    const start = pixels[index];
+    if (!start) return null;
+    const moved =
+      !active.clone && handle >= 0
+        ? drawingPoint({ x: start.x + delta.x, y: start.y + delta.y }, false)
+        : chart.pixelToPoint(start.x + delta.x, start.y + delta.y, { continuousTime: true });
+    if (!moved) return null;
+    points.push(
+      active.clone || handle < 0 ? moved : { ...moved, value: roundPriceToStep(moved.value, step) }
+    );
+  }
   const candidate: unknown = {
     ...original,
     id,
@@ -153,9 +237,27 @@ export function dragChartDrawing(
       original.name,
       original.points,
       points,
-      active.clone ? -1 : active.handle,
+      active.clone ? -1 : handle,
       chart
     )
   };
-  return isDrawing(candidate) ? candidate : original;
+  return isDrawing(candidate) ? candidate : null;
+}
+
+/** A clone returning to its origin disappears without ending the active gesture. */
+export function drawingDragPreview(
+  active: DrawingDrag,
+  candidate: Drawing,
+  current: readonly Drawing[]
+): { drawings: Drawing[]; selectedObject: string } {
+  const drawings =
+    active.cloneId && candidate.id === active.id
+      ? current.filter((drawing) => drawing.id !== active.cloneId)
+      : current;
+  return {
+    drawings: drawings.some((drawing) => drawing.id === candidate.id)
+      ? drawings.map((drawing) => (drawing.id === candidate.id ? candidate : drawing))
+      : [...drawings, candidate],
+    selectedObject: candidate.id
+  };
 }

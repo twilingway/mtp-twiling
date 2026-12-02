@@ -24,7 +24,14 @@ const gesture = (original, handle, clone = false) => ({
   id: original.id,
   original,
   pixels: original.points.map(project),
-  handle,
+  target:
+    handle < 0
+      ? { kind: "body" }
+      : original.name === "table"
+        ? { kind: "annotation", legacyHandle: handle }
+        : original.name === "signpost" && handle === 1
+          ? { kind: "derived", tool: "signpost", role: "height" }
+          : { kind: "anchor", index: handle },
   clone,
   cloneId: clone ? "clone" : null,
   start: { x: 0, y: 0 }
@@ -84,7 +91,7 @@ test("release shared drag atomically rejects an Arc endpoint edit whose constrai
     pointerPoint,
     null
   );
-  assert.deepEqual(json(result.points), original.points);
+  assert.equal(result, null, "invalid projection keeps the last valid preview");
 });
 
 test("release shared drag retains annotation virtual handles independently of Arc anchor constraints", () => {
@@ -104,7 +111,7 @@ test("release shared drag retains annotation virtual handles independently of Ar
     settings: annotationDefaults("signpost")
   };
   const moved = dragChartDrawing(gesture(signpost, 1), { x: 30, y: 50 }, chart, pointerPoint, null);
-  assert.equal(moved.settings.annotation.offsetX, 30);
+  assert.equal(moved.settings.annotation.offsetX, signpost.settings.annotation.offsetX);
   assert.equal(moved.settings.annotation.offsetY, -10);
   assert.equal(moved.points, signpost.points);
 });

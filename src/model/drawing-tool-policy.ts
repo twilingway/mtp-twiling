@@ -102,6 +102,7 @@ export function drawingPointCount(tool: DrawingTool): number | null {
   return tool === "cubicCurve" ? 4 : 2;
 }
 export function validDrawingPointCount(tool: DrawingTool, count: number): boolean {
+  if (tool === "ellipse") return count === 2 || count === 3;
   const required = drawingPointCount(tool);
   return required === null ? count >= 2 && count <= MAX_DRAWING_POINTS : count === required;
 }

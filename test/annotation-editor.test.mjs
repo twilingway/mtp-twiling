@@ -194,7 +194,7 @@ test("table frame/divider drags preserve data anchors, enforce cell sizes, and s
   };
   const active = (handle, drawing = original) => ({
     original: drawing,
-    handle,
+    target: handle < 0 ? { kind: "body" } : { kind: "annotation", legacyHandle: handle },
     start: { x: 0, y: 0 },
     id: drawing.id,
     pixels: [{ x: 100, y: 200 }],
@@ -242,7 +242,7 @@ test("table frame/divider drags preserve data anchors, enforce cell sizes, and s
   assert.equal(layout.body.top, 200);
 });
 
-test("signpost label handle changes only screen offset and its anchor drag preserves offset", () => {
+test("signpost height control changes only vertical screen offset and its anchor drag preserves offset", () => {
   const chart = {
     plotSize: () => ({ width: 1000, height: 600 }),
     pointToPixel: ({ timestamp, value }) => ({ x: timestamp, y: value }),
@@ -256,7 +256,7 @@ test("signpost label handle changes only screen offset and its anchor drag prese
   };
   const active = {
     original,
-    handle: 1,
+    target: { kind: "derived", tool: "signpost", role: "height" },
     start: { x: 0, y: 0 },
     id: original.id,
     pixels: [{ x: 100, y: 200 }],
@@ -264,11 +264,11 @@ test("signpost label handle changes only screen offset and its anchor drag prese
     cloneId: null
   };
   const moved = dragChartDrawing(active, { x: 20, y: -30 }, chart, () => null, null);
-  assert.equal(moved.settings.annotation.offsetX, 20);
+  assert.equal(moved.settings.annotation.offsetX, original.settings.annotation.offsetX);
   assert.equal(moved.settings.annotation.offsetY, -90);
   assert.equal(moved.points, original.points);
   const anchored = dragChartDrawing(
-    { ...active, handle: 0 },
+    { ...active, target: { kind: "anchor", index: 0 } },
     { x: 20, y: -30 },
     chart,
     ({ x, y }) => ({ timestamp: x, value: y }),

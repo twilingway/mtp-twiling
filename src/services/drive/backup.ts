@@ -12,6 +12,10 @@ import { validWatchlistSectionsField } from "../../model/watchlist-sections.js";
 import { isTechnicalIndicatorInstanceList } from "../../model/technical-indicators/instances.js";
 import { technicalIndicatorDefinitions } from "../../model/technical-indicators/definitions.js";
 import type { Backup } from "../../model/types.js";
+import type {
+  DrawingPatternSnapshot,
+  DrawingStudySettings
+} from "../../model/drawing-study-settings.js";
 import { DriveError } from "./types.js";
 import type { ContentReference, SnapshotManifest } from "./types.js";
 
@@ -33,10 +37,49 @@ const point: Shape = scalars("timestamp value");
 const visibility: Shape = Object.fromEntries(
   ["minutes", "hours", "days", "weeks"].map((key) => [key, scalars("enabled from to")])
 );
+const drawingPattern: Record<keyof DrawingPatternSnapshot, Shape> = {
+  version: true,
+  sourceIntervalMs: true,
+  sourceTimeframe: true,
+  sourceFrom: true,
+  sourceTo: true,
+  anchors: [point],
+  bars: [scalars("timestamp open high low close volume confirmed closesAt")]
+};
+// Every known model field is explicit; validateBackup checks values after projection.
+const drawingStudy: Record<keyof DrawingStudySettings, Shape> = {
+  disjointGeometry: true,
+  source: true,
+  upperDeviation: true,
+  lowerDeviation: true,
+  showMedian: true,
+  quantity: true,
+  riskAmount: true,
+  pointValue: true,
+  lotSize: true,
+  profileRows: true,
+  valueAreaPercent: true,
+  profilePlacement: true,
+  profileWidthPercent: true,
+  profileExtendRight: true,
+  profileMode: true,
+  pattern: drawingPattern,
+  mirrored: true,
+  flipped: true,
+  patternMode: true,
+  ghostAverageTicks: true,
+  ghostVarianceTicks: true,
+  waveDegree: true,
+  showWave: true,
+  labelBold: true,
+  labelItalic: true,
+  fillColor: true
+};
 const drawingSettings: Shape = {
+  study: drawingStudy,
   annotation: {
     ...scalars(
-      "bold italic backgroundColor backgroundOpacity borderColor borderOpacity borderWidth borderStyle wrap width height offsetX offsetY screenAnchored screenX screenY"
+      "bold italic backgroundColor backgroundOpacity borderColor borderOpacity borderWidth borderStyle wrap width height offsetX offsetY screenAnchored screenX screenY rotation"
     ),
     table: { cells: [[true]], columnWidths: [true], rowHeights: [true] }
   },

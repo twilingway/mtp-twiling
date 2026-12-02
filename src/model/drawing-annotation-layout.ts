@@ -1,4 +1,5 @@
 import { annotationTableDimensions, isAnnotationTool } from "./drawing-annotation.js";
+import { emojiAnnotationLayout } from "./drawing-annotation-frame.js";
 import { annotationOutline } from "./drawing-annotation-outline.js";
 import type { AnnotationTool, DrawingDraft, PixelPoint } from "./types.js";
 import { EMOJI_FONT_FAMILY } from "./emoji-font.js";
@@ -232,40 +233,7 @@ export function annotationLayout(
     : first;
   if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
   const kind = drawing.name;
-  if (kind === "emoji") {
-    const body = rect(
-      anchor.x - font.size / 2 - 3,
-      anchor.y - font.size / 2 - 3,
-      font.size + 6,
-      font.size + 6
-    );
-    return {
-      kind,
-      body,
-      bounds: body,
-      marker: null,
-      leader: null,
-      cells: [],
-      font,
-      background: false,
-      anchor,
-      outline: null,
-      price: null,
-      handles: [{ index: 0, point: anchor }],
-      text:
-        style.textEnabled === false
-          ? []
-          : [
-              {
-                x: anchor.x,
-                y: anchor.y - font.size / 2,
-                text: style.text ?? "😀",
-                align: "center",
-                maxWidth: font.size
-              }
-            ]
-    };
-  }
+  if (kind === "emoji") return emojiAnnotationLayout(drawing, anchor, font);
   const marker = ["pin", "signpost", "flag"].includes(kind)
     ? kind === "pin"
       ? rect(anchor.x - 11.5, anchor.y - 29, 23, 29)

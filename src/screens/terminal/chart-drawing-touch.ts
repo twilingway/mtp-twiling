@@ -82,6 +82,9 @@ export function createDrawingInput(
         isAnalyticalTool(tool) ? analyticalDefaultLevelStyles(tool) : DEFAULT_FIB_LEVELS
       ),
       ...templateSettings,
+      ...(tool === "disjointChannel" && {
+        study: { ...templateSettings?.study, disjointGeometry: "opposed" as const }
+      }),
       ...(isAnnotationTool(tool) && {
         annotation: {
           ...defaults.annotation,

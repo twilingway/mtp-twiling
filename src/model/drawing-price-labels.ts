@@ -1,5 +1,5 @@
 import { drawingStyle } from "./drawing-model.js";
-import { drawingHandleIndices } from "./drawing-tool-policy.js";
+import { drawingEditControls, type DrawingControlLayoutInput } from "./drawing-edit-controls.js";
 import type { DrawingDraft, DrawingPoint } from "./types.js";
 
 export interface DrawingPriceTarget {
@@ -8,9 +8,37 @@ export interface DrawingPriceTarget {
   anchor: "always" | "visible" | "ray";
 }
 
+export type DrawingAxisProjection = Omit<DrawingControlLayoutInput, "drawing">;
+
+/** Only explicit market coordinates participate; screen-size controls have no axis labels. */
+export function drawingAxisPoints(
+  drawing: DrawingDraft | undefined,
+  projection?: DrawingAxisProjection
+): DrawingPoint[] {
+  if (!drawing || drawing.visible === false) return [];
+  const seen = new Set<string>();
+  return drawingEditControls({
+    project: ({ timestamp, value }) => ({ x: timestamp, y: value }),
+    inverse: (x, y) => ({ timestamp: x, value: y }),
+    width: 1,
+    height: 1,
+    ...projection,
+    drawing,
+    selected: true
+  }).flatMap(({ axisPoint }) => {
+    if (!axisPoint || !Number.isFinite(axisPoint.timestamp) || !Number.isFinite(axisPoint.value))
+      return [];
+    const key = `${axisPoint.timestamp}:${axisPoint.value}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ ...axisPoint }];
+  });
+}
+
 export function drawingPriceTargets(
   drawings: readonly DrawingDraft[],
-  selected?: DrawingDraft
+  selected?: DrawingDraft,
+  projection?: DrawingAxisProjection
 ): DrawingPriceTarget[] {
   const target = (
     drawing: DrawingDraft,
@@ -19,20 +47,26 @@ export function drawingPriceTargets(
   ): DrawingPriceTarget => ({ point, color: drawingStyle(drawing).color, anchor });
   const selectedTargets =
     selected && selected.name !== "verticalStraightLine"
-      ? drawingHandleIndices(selected.name, selected.points.length).map((index) =>
-          target(selected, selected.points[index]!, "visible")
-        )
+      ? drawingAxisPoints(selected, projection).map((point) => target(selected, point, "visible"))
       : [];
   return [
     ...drawings.flatMap((drawing) => {
       const point = drawing.points[0];
-      if (!point) return [];
+      if (!point || drawing.visible === false) return [];
       if (drawing.name === "horizontalStraightLine") return [target(drawing, point, "always")];
       if (drawing.name === "horizontalRayLine") return [target(drawing, point, "ray")];
       return [];
     }),
     ...selectedTargets
-  ];
+  ].filter(
+    (entry, index, entries) =>
+      entries.findIndex(
+        (other) =>
+          other.point.timestamp === entry.point.timestamp &&
+          other.point.value === entry.point.value &&
+          other.color === entry.color
+      ) === index
+  );
 }
 
 export function drawingPriceLabelPosition(

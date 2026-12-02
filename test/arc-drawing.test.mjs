@@ -229,7 +229,7 @@ test("Arc interior is selectable only when its chord-bounded fill is visible", (
     chordMiddle = { x: 74.5, y: 181 };
   assert.deepEqual(hitDrawing([drawing()], interior, project, 2000, 2000), {
     id: "arc-fixture",
-    handle: -1
+    target: { kind: "body" }
   });
   for (const settings of [{ fill: false }, { opacity: 0 }]) {
     assert.equal(hitDrawing([drawing(settings)], interior, project, 2000, 2000), null);
@@ -237,10 +237,10 @@ test("Arc interior is selectable only when its chord-bounded fill is visible", (
   }
   assert.equal(hitDrawing([drawing()], { x: -100, y: 300 }, project, 2000, 2000), null);
   reference.forEach((point, handle) => {
-    assert.equal(hitDrawing([drawing()], project(point), project, 2000, 2000).handle, handle);
+    assert.deepEqual(hitDrawing([drawing()], project(point), project, 2000, 2000).target, { kind: "anchor", index: handle });
   });
   const outline = geometry(drawing()).shape.paths[0].points[70];
-  assert.equal(hitDrawing([drawing({ fill: false })], outline, project, 2000, 2000).handle, -1);
+  assert.deepEqual(hitDrawing([drawing({ fill: false })], outline, project, 2000, 2000).target, { kind: "body" });
 });
 
 function painted(settings) {

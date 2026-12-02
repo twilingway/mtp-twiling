@@ -154,6 +154,17 @@ test("PriceLabel native double click opens full settings instead of starting an 
       annotationMeasureText: (text, font) => text.length * font.size * 0.6
     }
   });
+  const { hitDrawing } = load("model/drawing-model.ts");
+  assert.deepEqual(
+    hitDrawing([drawing], { x: 100, y: 200 }, controller.chart.pointToPixel, 800, 400),
+    {
+      id: drawing.id,
+      target: { kind: "body" },
+      cursor: "move",
+      controlId: "priceLabel:body",
+      controlPixel: { x: 100, y: 200 }
+    }
+  );
   const node = load("screens/terminal/ChartSurface.tsx").ChartGestures({ children: null });
   node.props.onDoubleClickCapture({
     target: null,

@@ -1,5 +1,9 @@
 import type { DrawingTool, PixelPoint } from "./types.js";
 import type { DrawingRectangle } from "./drawing-screen-geometry.js";
+import {
+  ellipseConstruction,
+  rotatedRectangleConstruction
+} from "./drawing-geometric-construction.js";
 
 export interface ShapePath {
   points: PixelPoint[];
@@ -154,32 +158,33 @@ export function drawingShapeGeometry(
     add([a, b]);
     add(arrowHead(a, b, width));
   } else if (tool === "circle" || tool === "ellipse") {
-    const center = tool === "circle" ? a : mix(a, b, 0.5);
-    const rx = tool === "circle" ? length(a, b) : Math.abs(a.x - b.x) / 2;
-    const ry = tool === "circle" ? rx : Math.abs(a.y - b.y) / 2;
-    add(
-      sample(Math.ceil(steps(tau * Math.max(rx, ry)) / 4) * 4, (t) => ({
-        x: center.x + rx * Math.cos(t * tau),
-        y: center.y + ry * Math.sin(t * tau)
-      })),
-      true
-    );
+    if (tool === "ellipse" && c) {
+      const { center, normal, radius } = ellipseConstruction(a, b, c);
+      const radiusX = (b.x - a.x) / 2,
+        radiusY = (b.y - a.y) / 2;
+      add(
+        sample(Math.ceil(steps(tau * Math.max(length(a, b) / 2, radius)) / 4) * 4, (t) => ({
+          x: center.x + radiusX * Math.cos(t * tau) + normal.x * radius * Math.sin(t * tau),
+          y: center.y + radiusY * Math.cos(t * tau) + normal.y * radius * Math.sin(t * tau)
+        })),
+        true
+      );
+    } else {
+      const center = tool === "circle" ? a : mix(a, b, 0.5);
+      const rx = tool === "circle" ? length(a, b) : Math.abs(a.x - b.x) / 2;
+      const ry = tool === "circle" ? rx : Math.abs(a.y - b.y) / 2;
+      add(
+        sample(Math.ceil(steps(tau * Math.max(rx, ry)) / 4) * 4, (t) => ({
+          x: center.x + rx * Math.cos(t * tau),
+          y: center.y + ry * Math.sin(t * tau)
+        })),
+        true
+      );
+    }
   } else if (tool === "rotatedRectangle") {
     if (!c) add([a, b]);
     else {
-      const distance = length(a, b),
-        nx = distance ? -(b.y - a.y) / distance : 0,
-        ny = distance ? (b.x - a.x) / distance : 1;
-      const across = (c.x - a.x) * nx + (c.y - a.y) * ny;
-      add(
-        [
-          a,
-          b,
-          { x: b.x + nx * across, y: b.y + ny * across },
-          { x: a.x + nx * across, y: a.y + ny * across }
-        ],
-        true
-      );
+      add(rotatedRectangleConstruction(a, b, c).corners, true);
     }
   } else if (tool === "triangle") add(c ? [a, b, c] : [a, b], Boolean(c));
   else if (tool === "arc") {

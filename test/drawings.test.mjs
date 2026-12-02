@@ -12,7 +12,7 @@ test('drawing projection excludes disabled levels; hit-testing finds anchors and
   const d={id:'f',name:'fibonacciLine',points:[{timestamp:10,value:30},{timestamp:70,value:80}],settings:{extendLeft:false,extendRight:false,levelStyles:[{value:0,enabled:true,color:'#787b86'},{value:.5,enabled:false,color:'#f44336'},{value:1,enabled:true,color:'#787b86'}]}};
   const project=p=>({x:p.timestamp,y:p.value});const geometry=drawingGeometry(d,project,500,400);
   assert.equal(geometry.levels.length,2);assert.equal(geometry.from,10);assert.equal(geometry.to,70);
-  assert.deepEqual(hitDrawing([d],{x:40,y:80},project,500,400),{id:'f',handle:-1});
+  assert.deepEqual(hitDrawing([d],{x:40,y:80},project,500,400),{id:'f',target:{kind:'body'}});
   assert.equal(hitDrawing([d],{x:40,y:55},project,500,400),null);
   assert.equal(hitDrawing([{...d,visible:false}],{x:40,y:80},project,500,400),null);
   assert.equal(DEFAULT_FIB_LEVELS.length,24);
@@ -85,11 +85,11 @@ test("rectangle previews and renders both anchors in either order, with optional
     []
   );
   const hit = (drawing, point) => hitDrawing([drawing], point, project, 150, 120);
-  assert.deepEqual(hit(rectangle, { x: 90, y: 70 }), { id: "area", handle: 0 });
-  assert.deepEqual(hit(rectangle, { x: 50, y: 40 }), { id: "area", handle: -1 });
+  assert.deepEqual(hit(rectangle, { x: 90, y: 70 }).target, { kind: "derived", tool: "rectangle", role: "corner", index: 0 });
+  assert.deepEqual(hit(rectangle, { x: 50, y: 40 }), { id: "area", target: { kind: "body" } });
   const outline = { ...rectangle, settings: { ...rectangle.settings, fill: false } };
   assert.equal(hit(outline, { x: 50, y: 40 }), null);
-  assert.deepEqual(hit(outline, { x: 50, y: 70 }), { id: "area", handle: -1 });
+  assert.deepEqual(hit(outline, { x: 50, y: 70 }).target, { kind: "derived", tool: "rectangle", role: "edge", index: 2 });
   const { context, records } = recordingCanvas();
   paintDrawings(context, [rectangle], project, 150, 120, null);
   assert.deepEqual(records, [["fill", 0.3, 20, 15, 70, 55], ["outline", 0.7, 20, 15, 70, 55]]);

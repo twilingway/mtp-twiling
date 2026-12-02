@@ -769,7 +769,13 @@ test("chart pointerdown retains selection for virtual annotation handles and let
       harness.state.selectedObject = hit?.id ?? null;
       return hit;
     };
-    assert.deepEqual(plain(chartPointerDown({ x: 180, y: 160 })), { id: table.id, handle: 100 });
+    assert.deepEqual(plain(chartPointerDown({ x: 180, y: 160 })), {
+      id: table.id,
+      target: { kind: "derived", tool: "table", role: "column", index: 0 },
+      cursor: "ew-resize",
+      controlId: "table:column:0",
+      controlPixel: { x: 180, y: 185 }
+    });
     assert.equal(harness.state.selectedObject, table.id);
     assert.equal(chartPointerDown({ x: 700, y: 500 }), null);
     assert.equal(harness.state.selectedObject, null);
