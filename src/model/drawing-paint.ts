@@ -8,6 +8,7 @@ import { annotationMeasureText } from "./drawing-annotation-measure.js";
 import { paintAnnotation } from "./drawing-annotation-paint.js";
 import { paintDrawingAnalysis } from "./drawing-analysis-paint.js";
 import { paintDrawingStudy } from "./drawing-study-paint.js";
+import { paintDrawingConstruction } from "./drawing-construction-paint.js";
 function fibLabelPosition(
   g: FibGeometry,
   side: "left" | "center" | "right",
@@ -44,6 +45,8 @@ export function paintDrawings(
   const selectedIds = new Set(options.selectedIds ?? []);
   if (selected) selectedIds.add(selected);
   for (const d of items) {
+    if (d.visible === false) continue;
+    const constructing = options.previewDrawing === d && d.id === "preview";
     const g = drawingGeometry(d, project, width, height, {
       ...options,
       measureText: options.measureText ?? annotationMeasureText,
@@ -51,7 +54,10 @@ export function paintDrawings(
       hovered: d.id === options.hoveredId,
       preview: options.previewDrawing === d
     });
-    if (!g) continue;
+    if (!g) {
+      if (constructing) paintDrawingConstruction(ctx, d, project, handleRadius);
+      continue;
+    }
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = g.style.lineOpacity;
     ctx.lineWidth = g.style.width;
@@ -218,7 +224,16 @@ export function paintDrawings(
     }
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
-    if (d.id && selectedIds.has(d.id))
+    if (constructing)
+      paintDrawingConstruction(
+        ctx,
+        d,
+        project,
+        handleRadius,
+        g.points,
+        g.lines.length > 0 || !!g.rectangle || !!g.annotation || !!g.shape?.paths.length
+      );
+    else if (d.id && selectedIds.has(d.id))
       for (const p of g.annotation
         ? g.annotation.handles.map((handle) => handle.point)
         : drawingHandleIndices(d.name, g.points.length).map((index) => g.points[index]!)) {
