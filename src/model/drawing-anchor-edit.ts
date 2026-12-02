@@ -28,6 +28,24 @@ export function editDrawingAnchors(
   projection?: AnchorProjection | null
 ): DrawingPoint[] {
   const result = preservePolylineClosure(name, original, edited, handle);
+  if (name === "timeCycles" && result[0] && result[1]) {
+    const value = result[handle === 1 ? 1 : 0]!.value;
+    return result.map((point) => ({ ...point, value }));
+  }
+  if (name === "projection" && result.length === 3 && projection) {
+    const [center, radiusPoint, direction] = result.map((point) => projection.pointToPixel(point));
+    if (!center || !radiusPoint || !direction) return [...original];
+    const radius = Math.hypot(radiusPoint.x - center.x, radiusPoint.y - center.y);
+    const distance = Math.hypot(direction.x - center.x, direction.y - center.y);
+    if (distance < 1e-10) return result;
+    const endpoint = projection.pixelToPoint(
+      center.x + ((direction.x - center.x) * radius) / distance,
+      center.y + ((direction.y - center.y) * radius) / distance
+    );
+    return endpoint && Number.isFinite(endpoint.timestamp) && Number.isFinite(endpoint.value)
+      ? result.map((point, index) => (index === 2 ? endpoint : point))
+      : [...original];
+  }
   if (name !== "arc" || handle < 0 || !projection) return result;
   const [a, b, c] = result.map((point) => projection.pointToPixel(point));
   if (!a || !b || !c) return result.length < 3 ? result : [...original];

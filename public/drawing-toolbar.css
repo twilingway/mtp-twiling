@@ -17,7 +17,6 @@
   --drawing-tool-highlight: 30px;
   --drawing-tool-highlight-height: 32px;
   --drawing-arrow-highlight: 10px;
-  --drawing-arrow-offset: 2px;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -68,23 +67,18 @@
   pointer-events: none;
   content: "";
 }
-.drawing-toolbar .drawing-tool-main::before {
-  left: calc(50% + var(--drawing-arrow-width) / 2);
-}
 .drawing-toolbar .drawing-tool-arrow::before {
-  left: calc(50% + var(--drawing-arrow-offset));
   width: var(--drawing-arrow-highlight);
   height: 24px;
   border-radius: 4px;
 }
-.drawing-toolbar > .tool > svg,
-.drawing-tool-split .drawing-tool-main > svg {
+.drawing-tools.drawing-toolbar > .tool > svg,
+.drawing-tools.drawing-toolbar .drawing-tool-main > svg {
   width: 24px;
   height: 24px;
   flex-shrink: 0;
 }
 .drawing-tool-split .drawing-tool-main > svg {
-  translate: calc(var(--drawing-arrow-width) / 2) 0;
   pointer-events: none;
 }
 .drawing-tool-split {
@@ -107,7 +101,6 @@
   width: 10px;
   height: 12px;
   flex-basis: 10px;
-  translate: var(--drawing-arrow-offset) 0;
 }
 @media (hover: hover) {
   .drawing-tool-split:not(:hover, :focus-within) .drawing-tool-arrow[aria-expanded="false"] svg {
@@ -250,6 +243,7 @@
 .drawing-menu-icon {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
@@ -380,11 +374,6 @@ html[data-theme] #drawing-toolbar-menu .drawing-menu-favorite.selected[aria-pres
   }
   .drawing-tool-split .drawing-tool-main {
     height: 34px;
-  }
-  .drawing-toolbar > .tool > svg,
-  .drawing-tool-split .drawing-tool-main > svg {
-    width: 22px;
-    height: 22px;
   }
   .drawing-tool-arrow {
     min-height: 34px;

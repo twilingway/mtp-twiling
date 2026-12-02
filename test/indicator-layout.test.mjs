@@ -381,6 +381,8 @@ test("legend collapse exposes an accessible compact count without toggling indic
     "react-dom": { createPortal: () => assert.fail("legend test must not open a list menu") },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "services/storage-db.ts": {},
+    "screens/terminal/use-drawing-profile-data.ts": { useDrawingProfileData() {} },
+    "screens/terminal/use-emoji-font.ts": { useEmojiFont() {} },
     "screens/terminal/context.tsx": { useTerminal: () => ({ state, controller }) }
   });
   const Legend = load("screens/terminal/IndicatorLegend.tsx").IndicatorLegend;

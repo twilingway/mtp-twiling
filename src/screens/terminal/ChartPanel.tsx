@@ -29,6 +29,8 @@ import { useOpenInterest } from "./use-open-interest.js";
 import { useQuoteTurnover } from "./use-quote-turnover.js";
 import { CalendarAnalysisTables } from "./CalendarAnalysisTables.js";
 import { useExtraStudyData } from "./use-extra-study-data.js";
+import { useDrawingProfileData } from "./use-drawing-profile-data.js";
+import { useEmojiFont } from "./use-emoji-font.js";
 import { marketBreadthCoverage } from "../../model/technical-indicators/catalog-expansion/market-breadth.js";
 const Version = memo(function Version() {
   return <span id="app-version" hidden />;
@@ -57,6 +59,8 @@ export function ChartPanel({
   const openInterest = useOpenInterest(controller, state, row);
   const quoteTurnover = useQuoteTurnover(controller, state, row);
   const extra = useExtraStudyData(controller, state, row);
+  useDrawingProfileData(controller, state, row);
+  useEmojiFont(controller, state);
   const observations = openInterest.observations;
   const volumeStudies = quoteTurnover.volumeStudies;
   const additional = extra.data;

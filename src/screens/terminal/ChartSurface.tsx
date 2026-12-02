@@ -10,7 +10,7 @@ import { dragChartDrawing } from "./chart-drawing-drag.js";
 import type { DrawingDrag } from "./chart-drawing-drag.js";
 import { isVertexTool } from "../../model/drawing-tool-policy.js";
 import type { PixelPoint } from "../../model/types.js";
-import { nativePriceStep, chartPriceFormat } from "../../charts/price-format.js";
+import { nativePriceStep } from "../../charts/price-format.js";
 import { selectedMarketRow } from "../../model/selected-instrument.js";
 import { isPanMovement } from "../../charts/navigation.js";
 import { useTerminal } from "./context.js";
@@ -27,6 +27,7 @@ import { AnnotationInlineEditor } from "./drawings/AnnotationInlineEditor.js";
 import { createChartDrawingSelection } from "./chart-drawing-selection-bridge.js";
 import { bindNativePan, finishNativePan, type NativePan } from "./chart-native-pan.js";
 import { visibleDrawings } from "./visible-drawings.js";
+import { drawingMarketContext } from "./drawing-market-context.js";
 export { visibleDrawings } from "./visible-drawings.js";
 export { ChartCanvas } from "./ChartCanvas.js";
 const chartControls =
@@ -93,17 +94,10 @@ export function ChartGestures({
             touch ? 22 : 10,
             {
               selectedId: controller.getSnapshot().selectedObject,
+              market: drawingMarketContext(controller),
               hoveredId: controller.getSnapshot().hoveredDrawingId ?? null,
               measureText: annotationMeasureText,
-              formatPrice: (value) =>
-                value.toFixed(
-                  chartPriceFormat(
-                    selectedMarketRow(
-                      controller.getSnapshot().rows,
-                      controller.getSnapshot().preferences
-                    ) ?? { symbol: "", step: null }
-                  ).precision
-                )
+              formatPrice: drawingMarketContext(controller).formatPrice ?? String
             }
           );
     },

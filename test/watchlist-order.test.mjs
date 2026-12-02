@@ -305,7 +305,8 @@ test("legacy duplicate-symbol selection is pinned before reorder; in-flight hist
   controller.session.client = f.client;
   controller.update({
     owner: f.client.owner,
-    authenticated: true, marketReady: true,
+    authenticated: true,
+    marketReady: true,
     rows: f.client.rows,
     preferences: { ...controller.getSnapshot().preferences, symbol: "SAME", engine: "kline" }
   });
@@ -436,7 +437,8 @@ test("switching UIDs with the same symbol resets history and rejects late old ca
   controller.session.client = f.client;
   controller.update({
     owner: f.client.owner,
-    authenticated: true, marketReady: true,
+    authenticated: true,
+    marketReady: true,
     rows: f.client.rows,
     preferences: {
       ...controller.getSnapshot().preferences,
@@ -510,8 +512,20 @@ test("an asynchronous addDrawing cannot select a stale drawing after a same-symb
     }
   });
   const write = deferred();
-  controller.setDrawings = () => write.promise;
-  const adding = controller.addDrawing({ id: "old-drawing" });
+  let writes = 0;
+  controller.setDrawings = () => {
+    writes++;
+    return write.promise;
+  };
+  const adding = controller.addDrawing({
+    id: "old-drawing",
+    name: "segment",
+    points: [
+      { timestamp: 100, value: 10 },
+      { timestamp: 200, value: 20 }
+    ]
+  });
+  assert.equal(writes, 1);
   controller.update({
     preferences: { ...controller.getSnapshot().preferences, instrumentUid: "uid-two" }
   });

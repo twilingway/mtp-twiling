@@ -16,6 +16,7 @@ import { isDrawing } from "../../../model/backup-format.js";
 import { isAnnotationTool } from "../../../model/drawing-annotation.js";
 import { isAnalyticalTool } from "../../../model/drawing-tool-policy.js";
 import { analyticalDefaultLevelStyles } from "../../../model/drawing-analysis-geometry.js";
+import type { DrawingStudySettings } from "../../../model/drawing-study-settings.js";
 export const VISIBILITY_GROUPS = [
   ["minutes", "Минуты", 59],
   ["hours", "Часы", 24],
@@ -29,6 +30,7 @@ export const defaultVisibility = (): Required<DrawingVisibility> => ({
   weeks: { enabled: true, from: 1, to: 52 }
 });
 export type DraftSettings = ResolvedDrawingStyle & {
+  study?: DrawingStudySettings;
   levelStyles: FibLevelStyle[];
   oneColor: boolean;
   extend: "none" | "left" | "right" | "both";
@@ -79,6 +81,14 @@ export function initialSettings(value: {
     settings.textVertical === "center";
   return {
     ...settings,
+    ...((value.settings?.study ||
+      value.name === "longPosition" ||
+      value.name === "shortPosition") && {
+      study: {
+        ...((value.name === "longPosition" || value.name === "shortPosition") && { lotSize: 1 }),
+        ...structuredClone(value.settings?.study)
+      }
+    }),
     ...(legacyEmptyText && { textAlign: "left", textVertical: "top" }),
     oneColor: settings.oneColor ?? false,
     levelStyles: structuredClone(

@@ -178,6 +178,7 @@ const drawingKeys = new Set([
   "visibility"
 ]);
 const settingKeys = new Set([
+  "study",
   "annotation",
   "color",
   "width",

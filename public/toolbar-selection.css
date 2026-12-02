@@ -14,6 +14,28 @@ html[data-theme] .right-panel-tools button[aria-selected="true"] {
   background: var(--drawing-active-group);
   color: var(--drawing-active-group-text);
 }
+html[data-theme]
+  .drawing-toolbar
+  :is(.tool[aria-pressed="true"], .drawing-tool-arrow[aria-expanded="true"]) {
+  color: var(--drawing-active-group-text);
+}
+html[data-theme]
+  .drawing-toolbar
+  :is(.tool[aria-pressed="true"], .drawing-tool-arrow[aria-expanded="true"])::before {
+  background: var(--drawing-active-group);
+  border-color: transparent;
+}
+html[data-theme] .drawing-toolbar #favorite-drawings[aria-pressed="true"] {
+  color: #131722;
+}
+html[data-theme] .drawing-toolbar #favorite-drawings[aria-pressed="true"]::before {
+  background: #f0f3fa;
+  border-color: transparent;
+}
+html[data-theme] .favorite-drawing-widget button[aria-pressed="true"] {
+  color: var(--drawing-active-group-text);
+  background: var(--drawing-active-group);
+}
 html[data-theme] .drawing-toolbar-popup .drawing-menu-row[data-selected="true"] {
   background: var(--drawing-selected-row);
   color: var(--drawing-selected-row-text);
@@ -33,4 +55,10 @@ html[data-theme]
 html[data-theme] .drawing-toolbar-popup .drawing-menu-row[data-selected="true"] kbd {
   color: inherit;
   opacity: 0.65;
+}
+html[data-theme]
+  #drawing-toolbar-menu
+  .drawing-menu-row[data-selected="true"]
+  .drawing-menu-favorite.selected[aria-pressed="true"] {
+  color: inherit;
 }

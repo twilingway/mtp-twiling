@@ -3,6 +3,8 @@ import type { PixelPoint } from "../../model/types.js";
 import type { TerminalController } from "./controller.js";
 import { createDrawingSelection } from "./chart-drawing-selection.js";
 import { visibleDrawings } from "./visible-drawings.js";
+import { drawingMarketContext } from "./drawing-market-context.js";
+import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 
 export function createChartDrawingSelection(
   controller: TerminalController,
@@ -45,6 +47,10 @@ export function createChartDrawingSelection(
     },
     hit: (point) => Boolean(hit(point)),
     drawings: () => visibleDrawings(controller.getSnapshot()),
+    geometryOptions: () => ({
+      market: drawingMarketContext(controller),
+      measureText: annotationMeasureText
+    }),
     show: (bounds) => {
       const element = box.current;
       if (!element) return;

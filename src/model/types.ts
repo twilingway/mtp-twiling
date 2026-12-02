@@ -7,6 +7,9 @@ import type { TechnicalIndicatorInstance } from "./technical-indicators/types.js
 import type { TechnicalPaneLayout } from "./technical-indicator-layout.js";
 import type { MarketProviderRef, ProviderAttributes } from "./market-provider.js";
 import type { NativeChartType } from "./native-chart-type.js";
+import type { DrawingStudySettings } from "./drawing-study-settings.js";
+import type { StudyDrawingTool, StudyDrawingShape } from "./drawing-study-types.js";
+import type { ChartPatternTool, ChartPatternDrawingShape } from "./drawing-chart-pattern-types.js";
 
 export type Timeframe = NativeIntervalId;
 export interface Candle {
@@ -119,6 +122,8 @@ export interface PixelPoint {
 }
 export type DrawingTool =
   | AnnotationTool
+  | StudyDrawingTool
+  | ChartPatternTool
   | "segment"
   | "rayLine"
   | "straightLine"
@@ -157,6 +162,7 @@ export type DrawingTool =
   | "gannSquare"
   | "gannFan";
 export type AnnotationTool =
+  | "emoji"
   | "text"
   | "note"
   | "priceNote"
@@ -199,6 +205,7 @@ export interface FibLevelStyle {
   text?: string;
 }
 export interface DrawingSettings {
+  study?: DrawingStudySettings;
   annotation?: DrawingAnnotationSettings;
   color?: string;
   width?: number;
@@ -248,6 +255,8 @@ export interface DrawingBase {
   visibility?: DrawingVisibility;
 }
 export type DrawingShape =
+  | StudyDrawingShape
+  | ChartPatternDrawingShape
   | {
       name:
         | "horizontalStraightLine"
@@ -255,6 +264,7 @@ export type DrawingShape =
         | "verticalStraightLine"
         | "arrowUp"
         | "arrowDown"
+        | "emoji"
         | "text"
         | "pin"
         | "table"

@@ -2,6 +2,9 @@ import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
 import { selectedMarketRow } from "../../model/selected-instrument.js";
 import type { Drawing } from "../../model/types.js";
 import type { TerminalController } from "./controller.js";
+import { captureDrawingPattern } from "../../model/drawing-history-pattern.js";
+import { isDrawing } from "../../model/backup-format.js";
+import { drawingMarketContext } from "./drawing-market-context.js";
 
 export async function addControllerDrawing(
   controller: TerminalController,
@@ -13,7 +16,9 @@ export async function addControllerDrawing(
     creationToken = state.drawingCreationDraft?.token,
     symbol = state.preferences.symbol,
     uid = selectedMarketRow(state.rows, state.preferences)?.uid;
-  await controller.setDrawings([...state.drawings, drawing]);
+  const captured = captureDrawingPattern(drawing, drawingMarketContext(controller));
+  if (!isDrawing(captured)) throw new Error("Некорректные данные объекта рисования.");
+  await controller.setDrawings([...state.drawings, captured]);
   const current = controller.getSnapshot();
   if (
     owner === current.owner &&

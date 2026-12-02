@@ -12,6 +12,8 @@ import { useMobileLayout } from "./use-mobile-layout.js";
 import { FavoriteDrawingWidget } from "./drawings/FavoriteDrawingWidget.js";
 import { useFavoriteWidgetVisibility } from "./drawings/favorite-drawing-widget.js";
 import { magnetMenuSections } from "./drawing-toolbar-magnet-menu.js";
+import { EmojiPalette } from "./EmojiPalette.js";
+import { chooseDrawingEmoji } from "./emoji-drawing-actions.js";
 import {
   DrawingToolbarLock,
   selectedToolbarLock,
@@ -26,7 +28,6 @@ import {
 } from "./DrawingToolbarMenu.js";
 import {
   TOOLBAR_GROUPS,
-  PALETTE_CATEGORIES,
   TOOLBAR_TARGETS as targets,
   TARGET_NAMES as targetNames,
   rememberedToolbarTool,
@@ -199,28 +200,6 @@ export function DrawingToolbar() {
         }
       ]
     });
-  if (group?.id === "symbols")
-    sections = [
-      {
-        title: t("Палитра пока недоступна"),
-        items: PALETTE_CATEGORIES.map(([label, ...categories], index) => ({
-          id: `palette-${index}`,
-          label: label!,
-          icon: "symbols",
-          children: [
-            {
-              title: label!,
-              items: categories.map((category, categoryIndex) => ({
-                id: `palette-${index}-${categoryIndex}`,
-                label: category,
-                disabled: true,
-                reason: t("Размещение знаков пока не реализовано")
-              }))
-            }
-          ]
-        }))
-      }
-    ];
   if (menu?.key === "magnet") {
     title = t("Магнит");
     sections = magnetMenuSections(
@@ -380,7 +359,13 @@ export function DrawingToolbar() {
             disabled={!toolbarToolAvailable(last)}
             expanded={menu?.key === part.id}
             mobileMenu={mobile}
-            onChoose={() => choose(part, last)}
+            onChoose={() => {
+              if (part.id !== "symbols") return choose(part, last);
+              const anchor = rail.current?.querySelector<HTMLElement>(
+                '[data-tool-group="symbols"] .drawing-tool-main'
+              );
+              if (anchor) openMenu(part.id, anchor);
+            }}
             onMenu={(anchor) => openMenu(part.id, anchor)}
           />
         );
@@ -471,17 +456,32 @@ export function DrawingToolbar() {
           onClose={() => setFavoritesVisible(false)}
         />
       )}
-      {menu?.owner === state.owner && menu.scope === controller.tools.scopeKey() && (
-        <DrawingToolbarMenu
-          key={`${menu.key}:${menu.owner}`}
-          id="drawing-toolbar-menu"
-          title={t(title)}
-          anchor={menu.anchor}
-          sections={sections}
-          mobile={mobile}
-          onClose={closeMenu}
-        />
-      )}
+      {menu?.owner === state.owner &&
+        menu.scope === controller.tools.scopeKey() &&
+        (menu.key === "symbols" ? (
+          <EmojiPalette
+            key={`${menu.key}:${menu.owner}`}
+            owner={state.owner}
+            anchor={menu.anchor}
+            mobile={mobile}
+            onChoose={async (glyph, signal) => {
+              await chooseDrawingEmoji(controller, glyph, signal);
+              if (!signal.aborted) closeMenu();
+            }}
+            onClose={closeMenu}
+            onError={(message) => controller.notify(message)}
+          />
+        ) : (
+          <DrawingToolbarMenu
+            key={`${menu.key}:${menu.owner}`}
+            id="drawing-toolbar-menu"
+            title={t(title)}
+            anchor={menu.anchor}
+            sections={sections}
+            mobile={mobile}
+            onClose={closeMenu}
+          />
+        ))}
     </aside>
   );
 }
