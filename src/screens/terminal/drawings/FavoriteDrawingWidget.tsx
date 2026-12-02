@@ -49,31 +49,38 @@ export function FavoriteDrawingWidget({
     preferred: PixelPoint | null;
   } | null>(null);
   const tools = favoriteDrawingTools(favorites);
-  const place = useCallback((next?: PixelPoint) => {
-    const element = root.current;
-    if (!element) return;
-    if (next) preferred.current = next;
-    const visible = viewport();
-    element.style.maxWidth = `${Math.max(0, visible.width - 12)}px`;
-    const bounds = element.getBoundingClientRect();
-    const heading = document
-      .querySelector<HTMLElement>('.chart-panel[data-chart-active="true"] .chart-heading')
-      ?.getBoundingClientRect();
-    const fallback = {
-      x: visible.left + (visible.width > 800 ? 80 : 60),
-      y: Math.max(visible.top + 88, (heading?.bottom ?? visible.top + 50) + 60)
-    };
-    const clamped = clampObjectWidget(preferred.current ?? fallback, bounds, visible);
-    position.current = clamped;
-    setPoint((previous) =>
-      previous.x === clamped.x && previous.y === clamped.y ? previous : clamped
-    );
-  }, []);
+  const place = useCallback(
+    (next?: PixelPoint) => {
+      const element = root.current;
+      if (!element) return;
+      if (next) preferred.current = next;
+      const visible = viewport();
+      element.style.maxWidth = `${Math.max(0, visible.width - 12)}px`;
+      const bounds = element.getBoundingClientRect();
+      const heading = document
+        .querySelector<HTMLElement>('.chart-panel[data-chart-active="true"] .chart-heading')
+        ?.getBoundingClientRect();
+      const fallback = {
+        x: visible.left + (visible.width > 800 ? 80 : 60),
+        y: Math.max(visible.top + 88, (heading?.bottom ?? visible.top + 50) + (mobile ? 112 : 60))
+      };
+      const clamped = clampObjectWidget(preferred.current ?? fallback, bounds, visible);
+      position.current = clamped;
+      setPoint((previous) =>
+        previous.x === clamped.x && previous.y === clamped.y ? previous : clamped
+      );
+    },
+    [mobile]
+  );
   useLayoutEffect(() => {
     place();
     const resize = () => place();
     const observer = new ResizeObserver(resize);
     if (root.current) observer.observe(root.current);
+    const heading = document.querySelector<HTMLElement>(
+      '.chart-panel[data-chart-active="true"] .chart-heading'
+    );
+    if (heading) observer.observe(heading);
     window.addEventListener("resize", resize);
     window.visualViewport?.addEventListener("resize", resize);
     window.visualViewport?.addEventListener("scroll", resize);
