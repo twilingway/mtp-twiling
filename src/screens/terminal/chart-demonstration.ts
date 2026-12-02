@@ -1,4 +1,9 @@
-import type { PixelPoint } from "../../model/types.js";
+import type { DrawingPoint, PixelPoint } from "../../model/types.js";
+import type { ChartAdapter } from "../../charts/adapter.js";
+import {
+  demonstrationAnchor,
+  projectDemonstrationStroke
+} from "../../model/demonstration-stroke.js";
 
 interface PlotSize {
   width: number;
@@ -6,9 +11,11 @@ interface PlotSize {
 }
 
 interface Stroke {
-  points: PixelPoint[];
+  points: DrawingPoint[];
   finishedAt?: number;
 }
+
+type DemonstrationChart = Pick<ChartAdapter, "plotSize" | "pointToPixel" | "pixelToPoint">;
 
 const holdMs = 2_000;
 const fadeMs = 1_000;
@@ -38,17 +45,22 @@ export function demonstrationPoint(
     : null;
 }
 
-function paintStroke(context: CanvasRenderingContext2D, stroke: Stroke, opacity: number): void {
-  const first = stroke.points[0];
-  if (!first) return;
+function paintStroke(
+  context: CanvasRenderingContext2D,
+  segments: PixelPoint[][],
+  opacity: number
+): void {
+  if (!segments.length) return;
   const path = new Path2D();
-  path.moveTo(first.x, first.y);
-  if (stroke.points.length === 1) {
-    path.arc(first.x, first.y, 0.1, 0, Math.PI * 2);
-  } else {
-    for (let i = 1; i < stroke.points.length; i++) {
-      const point = stroke.points[i]!;
-      path.lineTo(point.x, point.y);
+  for (const points of segments) {
+    const first = points[0]!;
+    path.moveTo(first.x, first.y);
+    if (points.length === 1) path.arc(first.x, first.y, 0.1, 0, Math.PI * 2);
+    else {
+      for (let i = 1; i < points.length; i++) {
+        const point = points[i]!;
+        path.lineTo(point.x, point.y);
+      }
     }
   }
   context.globalAlpha = opacity;
@@ -73,7 +85,8 @@ export function startChartDemonstration(
   overlay: HTMLCanvasElement,
   host: HTMLElement,
   chart: HTMLElement,
-  measure: () => PlotSize | undefined
+  adapter: () => DemonstrationChart | null | undefined,
+  projection: EventTarget
 ): () => void {
   const overlayContext = overlay.getContext("2d");
   const ownerWindow = host.ownerDocument.defaultView;
@@ -90,7 +103,7 @@ export function startChartDemonstration(
   let timeout: number | undefined;
 
   function area() {
-    const size = measure();
+    const size = adapter()?.plotSize();
     const rect = chart.getBoundingClientRect();
     if (
       !size ||
@@ -141,9 +154,13 @@ export function startChartDemonstration(
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, plot.width, plot.height);
     let next = Infinity;
+    const currentChart = adapter();
     for (const stroke of strokes) {
       const elapsed = stroke.finishedAt === undefined ? 0 : now - stroke.finishedAt;
-      paintStroke(context, stroke, demonstrationOpacity(elapsed, motion.matches));
+      const segments = currentChart
+        ? projectDemonstrationStroke(stroke.points, (point) => currentChart.pointToPixel(point))
+        : [];
+      paintStroke(context, segments, demonstrationOpacity(elapsed, motion.matches));
       if (stroke.finishedAt !== undefined) {
         const delay = motion.matches ? holdMs + fadeMs - elapsed : Math.max(0, holdMs - elapsed);
         next = Math.min(next, delay);
@@ -164,12 +181,19 @@ export function startChartDemonstration(
 
   function append(point: PixelPoint): void {
     if (!live) return;
+    const currentChart = adapter();
+    if (!currentChart) return;
+    const anchor = demonstrationAnchor(point, (x, y) =>
+      currentChart.pixelToPoint(x, y, { continuousTime: true })
+    );
+    if (!anchor) return;
     const { stroke } = live;
-    const last = stroke.points.at(-1);
+    const lastAnchor = stroke.points.at(-1);
+    const last = lastAnchor && currentChart.pointToPixel(lastAnchor);
     if (last && Math.hypot(point.x - last.x, point.y - last.y) < 1.5) return;
     if (stroke.points.length >= maxPoints)
       stroke.points = stroke.points.filter((_, index) => index % 2 === 0);
-    stroke.points.push(point);
+    stroke.points.push(anchor);
     schedule();
   }
 
@@ -191,10 +215,17 @@ export function startChartDemonstration(
     const plot = area();
     const point = plot ? demonstrationPoint(event.clientX, event.clientY, plot) : null;
     if (!point) return;
+    const currentChart = adapter();
+    const anchor = currentChart
+      ? demonstrationAnchor(point, (x, y) =>
+          currentChart.pixelToPoint(x, y, { continuousTime: true })
+        )
+      : null;
+    if (!anchor) return;
     consumes(event);
     const cursor = host.querySelector<HTMLElement>(":scope > .drawing-pointer");
     if (cursor) cursor.style.display = "none";
-    const stroke = { points: [point] };
+    const stroke: Stroke = { points: [anchor] };
     strokes = [...strokes.slice(-(maxStrokes - 1)), stroke];
     live = { pointer: event.pointerId, stroke };
     consumedPointer = event.pointerId;
@@ -257,6 +288,18 @@ export function startChartDemonstration(
   view.addEventListener("keyup", keyup, capture);
   view.addEventListener("blur", finish, { signal: events.signal });
   motion.addEventListener("change", schedule, { signal: events.signal });
+  projection.addEventListener(
+    "change",
+    () => {
+      if (!strokes.length) return;
+      if (frame !== undefined) view.cancelAnimationFrame(frame);
+      if (timeout !== undefined) view.clearTimeout(timeout);
+      timeout = undefined;
+      // The native front layer has finished projecting: update before this browser paint.
+      draw(view.performance.now());
+    },
+    { signal: events.signal }
+  );
   const resize = new ResizeObserver(() => {
     if (strokes.length) schedule();
   });

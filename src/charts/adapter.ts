@@ -99,7 +99,7 @@ export interface ChartAdapter {
   focusPoints?(points: readonly DrawingPoint[]): void;
   redrawDrawings(): void;
   pointToPixel(point: DrawingPoint): PixelPoint | null;
-  pixelToPoint(x: number, y: number): DrawingPoint | null;
+  pixelToPoint(x: number, y: number, options?: { continuousTime?: boolean }): DrawingPoint | null;
   plotSize(): { width: number; height: number };
   destroy(): void;
 }

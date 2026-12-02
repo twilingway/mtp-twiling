@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { sourceLoader } from "./helpers/market-source-loader.mjs";
 
 const base = new URL("../src/screens/terminal/drawings/", import.meta.url);
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -67,6 +68,7 @@ function menuDismissHarness({ mobile = true, kind = "drawing" } = {}) {
     })
   };
   let focused = null;
+  let groupDeletes = 0;
   let onMenuClose = () => {};
   const state = {
     selectedObject: "selected",
@@ -85,6 +87,11 @@ function menuDismissHarness({ mobile = true, kind = "drawing" } = {}) {
     preferences: { chartSettings: {}, indicators: {} }
   };
   const controller = {
+    tools: {
+      deleteSelectedObjects: async () => {
+        groupDeletes++;
+      }
+    },
     getSnapshot: () => state,
     setContext: (contextMenu) => {
       const closing = state.contextMenu !== null && contextMenu === null;
@@ -93,12 +100,14 @@ function menuDismissHarness({ mobile = true, kind = "drawing" } = {}) {
     },
     selectObject: (selectedObject) => {
       state.selectedObject = selectedObject;
+      state.selectedObjects = [];
     }
   };
   const hooks = [];
   let cursor = 0;
   let pending = [];
   const Widget = () => {};
+  const GroupWidget = () => {};
   const { ContextMenu } = load(
     "ContextMenu.tsx",
     {
@@ -140,11 +149,13 @@ function menuDismissHarness({ mobile = true, kind = "drawing" } = {}) {
       "../context.js": { useTerminal: () => ({ controller, state }) },
       "./controls/ChevronIcon.js": { ChevronIcon: "chevron" },
       "../ChartFitButton.js": { ChartFitButton: "chart-fit-button" },
+      "../use-mobile-layout.js": { useMobileLayout: () => mobile },
       "./MobileObjectWidget.js": {
         useMobileObjectWidget: () => mobile,
         MobileObjectWidget: Widget
       },
       "./mobile-object-widget.js": helpers,
+      "./SelectionGroupWidget.js": { SelectionGroupWidget: GroupWidget },
       "./mobile-object-menu-dismiss.js": load("mobile-object-menu-dismiss.ts", {}, { Node })
     },
     {
@@ -207,6 +218,8 @@ function menuDismissHarness({ mobile = true, kind = "drawing" } = {}) {
     dispatch,
     render,
     Widget,
+    GroupWidget,
+    groupDeletes: () => groupDeletes,
     focused: () => focused,
     document,
     onMenuClose: (callback) => {
@@ -276,8 +289,13 @@ test("mobile shield does not swallow menu actions, keyboard Escape or focus rest
 });
 
 test("menu Escape survives synchronous widget remount and competing document shortcuts", () => {
-  for (const kind of ["drawing", "image"]) {
-    const harness = menuDismissHarness({ kind });
+  for (const [kind, mobile] of [
+    ["drawing", true],
+    ["image", true],
+    ["drawing", false],
+    ["image", false]
+  ]) {
+    const harness = menuDismissHarness({ kind, mobile });
     const widget = componentHarness(
       kind === "drawing"
         ? { id: "selected", name: "segment", points: [] }
@@ -399,7 +417,9 @@ function renderContextMenu({ width, height, mobile, kind = "drawing" }) {
       "../context.js": { useTerminal: () => ({ state, controller: {} }) },
       "./controls/ChevronIcon.js": { ChevronIcon: "chevron" },
       "../ChartFitButton.js": { ChartFitButton: "chart-fit-button" },
+      "../use-mobile-layout.js": { useMobileLayout: () => mobile },
       "./MobileObjectWidget.js": { useMobileObjectWidget: () => mobile },
+      "./SelectionGroupWidget.js": { SelectionGroupWidget: "selection-group-widget" },
       "./mobile-object-widget.js": helpers,
       "./mobile-object-menu-dismiss.js": load("mobile-object-menu-dismiss.ts")
     },
@@ -507,11 +527,16 @@ test("only the selected visible object in the active snapshot is exposed", () =>
   assert.equal(helpers.selectedWidgetObject("image", [], [{ ...image, visible: false }]), null);
 });
 
-function componentHarness(object) {
+function componentHarness(
+  object,
+  { storage = new Map(), owner = "owner", mobile = true, visualViewport } = {}
+) {
   const handlers = new Map();
   const calls = [];
   const effects = [];
   const state = {
+    owner,
+    preferences: { chartSettings: {} },
     selectedObject: object.id,
     drawings: object.points ? [object] : [],
     images: object.points ? [] : [object]
@@ -529,6 +554,12 @@ function componentHarness(object) {
     },
     tools: {
       scopeKey: () => state.chartScope ?? "chart-one",
+      toggleSelectedLock: async () => {
+        const selected = [...state.drawings, ...state.images].find(
+          (item) => item.id === state.selectedObject
+        );
+        if (selected) selected.lock = !selected.lock;
+      },
       deleteObject: async (id) => calls.push(["delete", id])
     },
     notify: (value) => calls.push(["notify", value])
@@ -547,6 +578,18 @@ function componentHarness(object) {
     addEventListener: (name, fn, capture) => handlers.set(name, { fn, capture }),
     removeEventListener: (name) => handlers.delete(name)
   };
+  const persistence = load(
+    "floating-widget-position.ts",
+    {},
+    {
+      localStorage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => storage.set(key, value)
+      }
+    }
+  );
+  const hooks = [];
+  let cursor = 0;
   const module = load(
     "MobileObjectWidget.tsx",
     {
@@ -554,8 +597,19 @@ function componentHarness(object) {
         useCallback: (fn) => fn,
         useEffect: (fn) => effects.push(fn),
         useLayoutEffect: () => {},
-        useRef: (current) => ({ current }),
-        useState: (value) => [value, () => {}],
+        useRef: (current) => (hooks[cursor++] ??= { current }),
+        useState: (initial) => {
+          const index = cursor++;
+          const cell = (hooks[index] ??= {
+            value: typeof initial === "function" ? initial() : initial
+          });
+          return [
+            cell.value,
+            (next) => {
+              cell.value = typeof next === "function" ? next(cell.value) : next;
+            }
+          ];
+        },
         useSyncExternalStore: (_subscribe, get) => get()
       },
       "react/jsx-runtime": {
@@ -575,11 +629,25 @@ function componentHarness(object) {
         })
       },
       "../context.js": { useTerminal: () => ({ controller, state }) },
-      "./mobile-object-widget.js": helpers
+      "../DrawingToolIcon.js": { DrawingToolIcon: "tool-icon" },
+      "../drawing-toolbar-lock.js": {
+        toggleToolbarLock: (target) => target.tools.toggleSelectedLock()
+      },
+      "./mobile-object-widget.js": helpers,
+      "./floating-widget-position.js": persistence
     },
-    { document: events, Node, Element, window: { innerWidth: 392, innerHeight: 783 } }
+    {
+      document: events,
+      Node,
+      Element,
+      window: { innerWidth: 392, innerHeight: 783, visualViewport }
+    }
   );
-  const tree = module.MobileObjectWidget();
+  const render = () => {
+    cursor = 0;
+    return module.MobileObjectWidget({ mobile });
+  };
+  const tree = render();
   const nodes = [];
   function visit(node) {
     if (!node || typeof node !== "object") return;
@@ -598,7 +666,9 @@ function componentHarness(object) {
     handlers,
     Node,
     Element,
-    render: module.MobileObjectWidget
+    render,
+    storage,
+    persistence
   };
 }
 
@@ -666,6 +736,47 @@ test("outside dismissal runs in capture phase and never consumes the canvas poin
   assert.equal(harness.handlers.size, 0);
 });
 
+test("chart pointerdown retains selection for virtual annotation handles and lets chart hits own blank deselection", () => {
+  const loadSource = sourceLoader();
+  const { hitDrawing } = loadSource("model/drawing-model.ts");
+  const table = {
+    id: "table",
+    name: "table",
+    points: [{ timestamp: 100, value: 150 }],
+    settings: {
+      annotation: {
+        table: {
+          cells: [
+            ["a", "b"],
+            ["c", "d"]
+          ],
+          columnWidths: [80, 120],
+          rowHeights: [30, 40]
+        }
+      }
+    }
+  };
+  const project = ({ timestamp: x, value: y }) => ({ x, y });
+  for (const mobile of [false, true]) {
+    const harness = componentHarness(table, { mobile });
+    const cleanup = harness.effects.map((effect) => effect());
+    const chartPointerDown = (point) => {
+      harness.handlers.get("pointerdown").fn({ target: new harness.Element(".chart-body") });
+      const hit = hitDrawing(harness.state.drawings, point, project, 800, 600, 4, {
+        selectedId: harness.state.selectedObject
+      });
+      // ChartSurface owns hit-based selection after the document capture listeners.
+      harness.state.selectedObject = hit?.id ?? null;
+      return hit;
+    };
+    assert.deepEqual(plain(chartPointerDown({ x: 180, y: 160 })), { id: table.id, handle: 100 });
+    assert.equal(harness.state.selectedObject, table.id);
+    assert.equal(chartPointerDown({ x: 700, y: 500 }), null);
+    assert.equal(harness.state.selectedObject, null);
+    cleanup.forEach((remove) => remove());
+  }
+});
+
 test("native toolbar, menu and object-tree transitions retain the selected object", () => {
   for (const object of [
     { id: "line", name: "segment", points: [] },
@@ -682,6 +793,9 @@ test("native toolbar, menu and object-tree transitions retain the selected objec
     // Tap the left lock, focus the portalled sheet, activate its row, restore trigger focus.
     for (const [type, ancestor] of [
       ["pointerdown", ".drawing-toolbar"],
+      ["pointerdown", ".favorite-drawing-widget"],
+      ["focusin", ".favorite-drawing-widget"],
+      ["pointerdown", ".chart-body"],
       ["focusin", "#drawing-toolbar-menu"],
       ["pointerdown", "#drawing-toolbar-menu"],
       ["focusin", ".drawing-toolbar"],
@@ -695,7 +809,7 @@ test("native toolbar, menu and object-tree transitions retain the selected objec
     }
     assert.deepEqual(harness.calls, []);
     dispatch("pointerdown", new harness.Element());
-    assert.equal(harness.state.selectedObject, null, "blank chart still deselects");
+    assert.equal(harness.state.selectedObject, null, "outside app controls still deselect");
     for (const remove of cleanup) remove();
     assert.equal(harness.handlers.size, 0);
   }
@@ -739,9 +853,12 @@ test("Escape dismisses the selection and handle uses pointer capture without ope
   );
 });
 
-test("dragged position survives widget remounts and stays independent for each chart scope", () => {
+test("dragged position survives reload and chart changes with independent owner and layout slots", () => {
   const harness = componentHarness({ id: "line", name: "segment", points: [] });
-  harness.tree.props.ref.current = { getBoundingClientRect: () => ({ width: 306, height: 48 }) };
+  harness.tree.props.ref.current = {
+    style: {},
+    getBoundingClientRect: () => ({ width: 306, height: 48 })
+  };
   const handle = harness.find("Переместить панель");
   handle.props.onPointerDown({
     button: 0,
@@ -753,8 +870,181 @@ test("dragged position survives widget remounts and stays independent for each c
   });
   handle.props.onPointerMove({ pointerId: 1, clientX: 60, clientY: 300 });
   assert.deepEqual(plain(harness.render().props.style), { left: 60, top: 300 });
+  handle.props.onPointerUp({ pointerId: 1, currentTarget: { hasPointerCapture: () => false } });
+  const reload = (options = {}) =>
+    componentHarness(
+      { id: "other-line", name: "segment", points: [] },
+      { storage: harness.storage, ...options }
+    );
+  assert.deepEqual(plain(reload().tree.props.style), { left: 60, top: 300 });
+  assert.deepEqual(plain(reload({ mobile: false }).tree.props.style), { left: 12, top: 108 });
+  assert.deepEqual(plain(reload({ owner: "other" }).tree.props.style), { left: 12, top: 108 });
   harness.state.chartScope = "chart-two";
-  assert.deepEqual(plain(harness.render().props.style), { left: 12, top: 108 });
+  assert.deepEqual(plain(harness.render().props.style), { left: 60, top: 300 });
   harness.state.chartScope = "chart-one";
   assert.deepEqual(plain(harness.render().props.style), { left: 60, top: 300 });
+});
+
+test("cancelled and lost-capture drags restore the prior position without writing storage", () => {
+  for (const event of ["onPointerCancel", "onLostPointerCapture"]) {
+    const harness = componentHarness({ id: "line", name: "segment", points: [] });
+    harness.tree.props.ref.current = {
+      style: {},
+      getBoundingClientRect: () => ({ width: 306, height: 48 })
+    };
+    const handle = harness.find("Переместить панель");
+    handle.props.onPointerDown({
+      button: 0,
+      pointerId: 1,
+      clientX: 12,
+      clientY: 108,
+      preventDefault() {},
+      currentTarget: { setPointerCapture() {} }
+    });
+    handle.props.onPointerMove({ pointerId: 1, clientX: 60, clientY: 300 });
+    assert.deepEqual(plain(harness.render().props.style), { left: 60, top: 300 });
+    handle.props[event]();
+    assert.deepEqual(plain(harness.render().props.style), { left: 12, top: 108 });
+    assert.equal(harness.storage.size, 0);
+  }
+});
+
+test("keyboard widget movement persists immediately and settings and lock actions work on desktop", () => {
+  const harness = componentHarness({ id: "line", name: "segment", points: [] }, { mobile: false });
+  harness.tree.props.ref.current = {
+    style: {},
+    getBoundingClientRect: () => ({ width: 306, height: 48 })
+  };
+  harness.find("Переместить панель").props.onKeyDown({
+    key: "ArrowRight",
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  assert.deepEqual(plain(harness.persistence.readWidgetPosition("owner", "object", "desktop")), {
+    x: 24,
+    y: 108
+  });
+  harness.find("Заблокировать объект").props.onClick();
+  assert.equal(harness.state.drawings[0].lock, true);
+  assert.equal(harness.tree.props["data-widget-layout"], "desktop");
+  assert.ok(harness.find("Настройки"));
+});
+
+test("widget width and position use the visible viewport during pinch zoom", () => {
+  const harness = componentHarness(
+    { id: "line", name: "segment", points: [] },
+    { visualViewport: { offsetLeft: 20, offsetTop: 90, width: 240, height: 300 } }
+  );
+  const element = {
+    style: {},
+    getBoundingClientRect: () => ({ width: Number.parseFloat(element.style.maxWidth), height: 88 })
+  };
+  harness.tree.props.ref.current = element;
+  harness.find("Переместить панель").props.onKeyDown({
+    key: "ArrowRight",
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  assert.equal(element.style.maxWidth, "228px");
+  assert.deepEqual(plain(harness.render().props.style), { left: 26, top: 108 });
+});
+
+test("desktop and mobile return the object widget after their context menu closes", () => {
+  for (const mobile of [false, true]) {
+    const harness = menuDismissHarness({ mobile });
+    harness.state.contextMenu = null;
+    const widget = harness.render();
+    assert.equal(widget.type, harness.Widget);
+    assert.equal(widget.props.mobile, mobile);
+    harness.dispose();
+  }
+});
+
+test("desktop and mobile group selection uses its own widget and Delete action", () => {
+  for (const mobile of [false, true]) {
+    const harness = menuDismissHarness({ mobile });
+    harness.state.contextMenu = null;
+    harness.state.selectedObject = null;
+    harness.state.selectedObjects = ["a", "b"];
+    harness.state.drawings = ["a", "b"].map((id) => ({ id, name: "segment", points: [] }));
+    const widget = harness.render();
+    assert.equal(widget.type, harness.GroupWidget);
+    assert.equal(widget.props.mobile, mobile);
+    const event = harness.dispatch("keydown", { key: "Delete" });
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(harness.groupDeletes(), 1);
+    harness.dispose();
+  }
+});
+
+test("widget position reader rejects corrupt and non-finite persisted data", () => {
+  for (const raw of [
+    "{",
+    "null",
+    "[]",
+    '"point"',
+    '{"x":12}',
+    '{"x":"12","y":108}',
+    '{"x":1e999,"y":108}'
+  ]) {
+    const persistence = load(
+      "floating-widget-position.ts",
+      {},
+      {
+        localStorage: { getItem: () => raw }
+      }
+    );
+    assert.equal(persistence.readWidgetPosition("owner", "object", "desktop"), null);
+  }
+});
+
+test("widget positions isolate owner, widget and layout and gracefully tolerate unavailable storage", () => {
+  const saved = new Map();
+  const persistence = load(
+    "floating-widget-position.ts",
+    {},
+    {
+      localStorage: {
+        getItem: (key) => saved.get(key) ?? null,
+        setItem: (key, value) => saved.set(key, value)
+      }
+    }
+  );
+  const point = { x: 120, y: 170 };
+  persistence.writeWidgetPosition("owner", "object", "desktop", point);
+  point.x = 0;
+  assert.deepEqual(plain(persistence.readWidgetPosition("owner", "object", "desktop")), {
+    x: 120,
+    y: 170
+  });
+  for (const [owner, widget, layout] of [
+    ["other-owner", "object", "desktop"],
+    ["owner", "favorites", "desktop"],
+    ["owner", "object", "mobile"]
+  ])
+    assert.equal(persistence.readWidgetPosition(owner, widget, layout), null);
+  persistence.writeWidgetPosition("owner", "object", "desktop", { x: Infinity, y: 7 });
+  assert.deepEqual(plain(persistence.readWidgetPosition("owner", "object", "desktop")), {
+    x: 120,
+    y: 170
+  });
+  const blocked = load(
+    "floating-widget-position.ts",
+    {},
+    {
+      localStorage: {
+        getItem: () => {
+          throw new Error("denied");
+        },
+        setItem: () => {
+          throw new Error("quota");
+        }
+      }
+    }
+  );
+  assert.equal(blocked.readWidgetPosition("owner", "object", "desktop"), null);
+  assert.doesNotThrow(() => blocked.writeWidgetPosition("owner", "object", "desktop", point));
+  const missing = load("floating-widget-position.ts");
+  assert.equal(missing.readWidgetPosition("owner", "object", "desktop"), null);
+  assert.doesNotThrow(() => missing.writeWidgetPosition("owner", "object", "desktop", point));
 });

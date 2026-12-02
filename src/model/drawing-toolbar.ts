@@ -117,5 +117,18 @@ export const TOOL_GROUP: Partial<Record<DrawingTool, string>> = {
   quadraticCurve: "shapes",
   cubicCurve: "shapes",
   fibonacciLine: "fib",
-  fibonacciExtension: "fib"
+  fibonacciExtension: "fib",
+  fibonacciChannel: "fib",
+  fibonacciTimeZone: "fib",
+  fibonacciSpeedResistanceFan: "fib",
+  fibonacciTrendTime: "fib",
+  fibonacciCircles: "fib",
+  fibonacciSpiral: "fib",
+  fibonacciSpeedResistanceArcs: "fib",
+  fibonacciWedge: "fib",
+  pitchfan: "fib",
+  gannBox: "fib",
+  gannFixedSquare: "fib",
+  gannSquare: "fib",
+  gannFan: "fib"
 };

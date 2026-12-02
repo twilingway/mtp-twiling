@@ -265,8 +265,40 @@ export class TerminalDrawingTools {
     await this.controller.editing.change({
       drawings: state.drawings.filter((drawing) => drawing.id !== id),
       images: state.images.filter((image) => image.id !== id),
+      ...(state.selectedObjects?.length && {
+        selectedObjects: state.selectedObjects.filter((selected) => selected !== id)
+      }),
       selectedObject: state.selectedObject === id ? null : state.selectedObject
     });
+  };
+  deleteSelectedObjects = async (): Promise<void> => {
+    const scope = this.scopeKey();
+    const selected = new Set(this.controller.getSnapshot().selectedObjects ?? []);
+    if (!selected.size) return;
+    this.controller.editing.cancelGesture();
+    await this.controller.editing.flush();
+    if (scope !== this.scopeKey()) return;
+    const state = this.controller.getSnapshot();
+    if (!importWritable(state)) return;
+    const current = new Set(state.selectedObjects ?? []);
+    if (current.size !== selected.size || [...selected].some((id) => !current.has(id))) return;
+    const options = drawingToolbarSettings(state.preferences.chartSettings);
+    if (options.drawingsLocked && !options.deleteLocked) {
+      this.controller.notify("Объекты заблокированы глобально. Разблокируйте их в меню.");
+      return;
+    }
+    const removed = new Set(
+      state.drawings
+        .filter((item) => selected.has(item.id) && (!item.lock || options.deleteLocked))
+        .map((item) => item.id)
+    );
+    if (removed.size)
+      await this.controller.editing.change({
+        drawings: state.drawings.filter((item) => !removed.has(item.id)),
+        selectedObjects: [...selected].filter((id) => !removed.has(id))
+      });
+    if (removed.size < selected.size && scope === this.scopeKey())
+      this.controller.notify("Заблокированные объекты сохранены.");
   };
   remove = async (
     target: DrawingTarget,

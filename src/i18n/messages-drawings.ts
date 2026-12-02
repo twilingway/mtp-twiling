@@ -1,4 +1,12 @@
 export const drawingMessages = {
+  "Скрыть избранные инструменты": "Hide favorite drawing tools",
+  "Переместить панель": "Move toolbar",
+  "Выбранный объект": "Selected object",
+  "Выбранные объекты": "Selected objects",
+  "Выбрано объектов": "Selected objects",
+  "Удалить выбранные объекты": "Delete selected objects",
+  "Снять выделение": "Clear selection",
+  "Заблокированные объекты сохранены.": "Locked objects were preserved.",
   "Заблокировать объект": "Lock object",
   "Закрепить объект": "Pin object",
   "Выделенный объект": "Selected object",

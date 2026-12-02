@@ -76,13 +76,42 @@ test.after(() => {
 
 test("all supported drawing kinds and historical fixtures retain exact readable projection", () => {
   const value = backup();
-  assert.equal(Object.keys(TOOL_NAMES).length, 34);
+  assert.equal(Object.keys(TOOL_NAMES).length, 47);
+  const analyticalCounts = {
+    fibonacciChannel: 3,
+    fibonacciTimeZone: 2,
+    fibonacciSpeedResistanceFan: 2,
+    fibonacciTrendTime: 3,
+    fibonacciCircles: 2,
+    fibonacciSpiral: 2,
+    fibonacciSpeedResistanceArcs: 2,
+    fibonacciWedge: 3,
+    pitchfan: 3,
+    gannBox: 2,
+    gannFixedSquare: 2,
+    gannSquare: 2,
+    gannFan: 2
+  };
   value.drawings = [
     {
       symbol: "SBER",
       items: Object.keys(TOOL_NAMES).map((name, index) => drawing(name, String(index)))
     }
   ];
+  for (const [name, count] of Object.entries(analyticalCounts)) {
+    const item = value.drawings[0].items.find((item) => item.name === name);
+    assert.ok(item, name);
+    assert.equal(item.points.length, count, `${name}: fixture has the correct required anchors`);
+    const candidate = {
+      ...value,
+      drawings: [{ symbol: "SBER", items: [{ ...item, points: item.points.slice(1) }] }]
+    };
+    assert.throws(
+      () => assertReadableDrivePayload(candidate),
+      malformed,
+      `${name}: incomplete anchors are rejected`
+    );
+  }
   for (const raw of [value, ...legacy.fixtures.map((item) => item.payload)]) {
     const before = JSON.stringify(raw);
     assert.deepEqual(assertReadableDrivePayload(raw), sanitizeDriveBackup(raw));

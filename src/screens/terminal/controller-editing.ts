@@ -48,7 +48,8 @@ export class TerminalEditing {
     this.bridge.update({
       drawings: snapshot.drawings,
       images: snapshot.images,
-      selectedObject: snapshot.selectedObject
+      selectedObject: snapshot.selectedObject,
+      selectedObjects: snapshot.selectedObjects ?? []
     });
   }
   private persist(after: ObjectSnapshot): Promise<void> {
@@ -81,6 +82,7 @@ export class TerminalEditing {
       this.bridge.update({
         drawings,
         images,
+        selectedObjects: state.selectedObjects ?? [],
         selectedObject:
           id && (drawings.some((item) => item.id === id) || images.some((item) => item.id === id))
             ? id
@@ -93,7 +95,9 @@ export class TerminalEditing {
     if (error) throw error;
   };
   change(
-    patch: Partial<Pick<TerminalState, "drawings" | "images" | "selectedObject">>
+    patch: Partial<
+      Pick<TerminalState, "drawings" | "images" | "selectedObject" | "selectedObjects">
+    >
   ): Promise<void> {
     if (!importWritable(this.bridge.getState())) return Promise.resolve();
     if (this.gesture) {
@@ -114,7 +118,9 @@ export class TerminalEditing {
   };
   previewGesture = (
     token: number,
-    patch: Partial<Pick<TerminalState, "drawings" | "images" | "selectedObject">>
+    patch: Partial<
+      Pick<TerminalState, "drawings" | "images" | "selectedObject" | "selectedObjects">
+    >
   ): void => {
     if (!importWritable(this.bridge.getState())) return;
     if (token === this.generation && this.gesture && sameScope(this.gesture, this.snapshot()))

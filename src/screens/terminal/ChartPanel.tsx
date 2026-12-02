@@ -197,7 +197,7 @@ export function ChartPanel({
             supplemental={supplemental}
             drawingProjection={drawingProjection}
           />
-          <ChartDemonstration active={active} />
+          <ChartDemonstration active={active} drawingProjection={drawingProjection} />
           <ChartRangeZoom active={active} />
           <ChartFitProgress height={price?.height} />
           <CalendarAnalysisTables

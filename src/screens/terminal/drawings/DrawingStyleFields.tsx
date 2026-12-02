@@ -1,5 +1,9 @@
 import { t } from "../../../i18n/messages.js";
-import { drawingSupportsFill } from "../../../model/drawing-tool-policy.js";
+import {
+  analyticalSupportsLevels,
+  drawingSupportsFill,
+  isAnalyticalTool
+} from "../../../model/drawing-tool-policy.js";
 import { isAnnotationTool } from "../../../model/drawing-annotation.js";
 import { AnnotationEditor } from "./AnnotationEditor.js";
 import type {
@@ -34,7 +38,9 @@ export function DrawingStyleFields({
   onPatch: (patch: Partial<DrawingSettings>) => void;
   screenAnchor?: (() => Partial<DrawingAnnotationSettings>) | undefined;
 }) {
-  const fib = name.startsWith("fibonacci");
+  const analytical = isAnalyticalTool(name);
+  const fib =
+    name === "fibonacciLine" || name === "fibonacciExtension" || analyticalSupportsLevels(name);
   const rectangle = drawingSupportsFill(name);
   const checked = (key: CheckKey, label: string) => (
     <label className="checkbox-label">
@@ -109,20 +115,23 @@ export function DrawingStyleFields({
     <>
       {fib ? (
         <>
-          <div className="setting-row">
-            {checked("trendLine", t("Линия тренда"))}
-            {colorControl(true)}
-          </div>
+          {!name.startsWith("gann") && (
+            <div className="setting-row">
+              {checked("trendLine", t("Линия тренда"))}
+              {colorControl(true)}
+            </div>
+          )}
           <div className="setting-row">
             <span>{t("Линии уровня")}</span>
             {colorControl()}
           </div>
-          {choice("extend", t("Продолжить"), [
-            ["none", t("Не продолжать")],
-            ["right", t("Вправо")],
-            ["left", t("Влево")],
-            ["both", t("В обе стороны")]
-          ])}
+          {(!analytical || name === "fibonacciChannel") &&
+            choice("extend", t("Продолжить"), [
+              ["none", t("Не продолжать")],
+              ["right", t("Вправо")],
+              ["left", t("Влево")],
+              ["both", t("В обе стороны")]
+            ])}
           <div className="fib-levels">
             {settings.levelStyles.map((l, index) => (
               <div key={index} className={`fib-level ${l.enabled ? "" : "disabled"}`}>
@@ -186,8 +195,9 @@ export function DrawingStyleFields({
             />
           </div>
           {fillControl("Фон")}
-          {checked("reverse", t("Переворот"))}
-          {checked("prices", t("Цены"))}
+          {(!analytical || !["fibonacciCircles", "fibonacciSpeedResistanceArcs"].includes(name)) &&
+            checked("reverse", t("Переворот"))}
+          {!analytical && checked("prices", t("Цены"))}
           <div className="setting-row">
             {checked("labels", t("Уровни"))}
             {choice("labelFormat", "", [
@@ -215,6 +225,7 @@ export function DrawingStyleFields({
             {colorControl()}
           </div>
           {rectangle && fillControl("Заливка")}
+          {name === "fibonacciSpiral" && checked("reverse", t("Против часовой стрелки"))}
         </>
       )}
       <div className="setting-row">

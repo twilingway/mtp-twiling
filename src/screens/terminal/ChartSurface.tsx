@@ -1,5 +1,5 @@
 import { t } from "../../i18n/messages.js";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { hitDrawing } from "../../model/drawing-model.js";
 import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
@@ -9,19 +9,13 @@ import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
 import { dragChartDrawing } from "./chart-drawing-drag.js";
 import type { DrawingDrag } from "./chart-drawing-drag.js";
 import { isVertexTool } from "../../model/drawing-tool-policy.js";
-import { chartBackground } from "../../model/theme.js";
-import type { Drawing, PixelPoint } from "../../model/types.js";
-import type { ChartAdapter, TechnicalSupplementalInputs } from "../../charts/adapter.js";
+import type { PixelPoint } from "../../model/types.js";
 import { nativePriceStep, chartPriceFormat } from "../../charts/price-format.js";
 import { selectedMarketRow } from "../../model/selected-instrument.js";
 import { isPanMovement } from "../../charts/navigation.js";
-import { useChartCanvas } from "./chart-lifecycle.js";
 import { useTerminal } from "./context.js";
-import type { TerminalState } from "./state.js";
-import { drawingVisibleOnInterval } from "../../model/intervals/drawing-visibility.js";
 import { technicalIndicatorGroups } from "../../model/technical-indicator-layout.js";
 import { useCameraInput } from "./camera-input.js";
-import { drawingRenderList } from "./drawing-settings-preview.js";
 import { ChartMeasurementOverlay } from "./ChartMeasurement.js";
 import { useChartMeasurementInput } from "./chart-measurement-input.js";
 import { publishWorkspaceCrosshair } from "./workspace-sync-controller.js";
@@ -30,6 +24,11 @@ import { OhlcCandleCard } from "./OhlcCandleCard.js";
 import { createDrawingContextSource } from "./chart-drawing-touch.js";
 import { useChartDrawingInput } from "./chart-drawing-input.js";
 import { AnnotationInlineEditor } from "./drawings/AnnotationInlineEditor.js";
+import { createChartDrawingSelection } from "./chart-drawing-selection-bridge.js";
+import { bindNativePan, finishNativePan, type NativePan } from "./chart-native-pan.js";
+import { visibleDrawings } from "./visible-drawings.js";
+export { visibleDrawings } from "./visible-drawings.js";
+export { ChartCanvas } from "./ChartCanvas.js";
 const chartControls =
   "[data-image-id],[data-price-axis-resize],.indicator-legend,.technical-pane-legends,.calendar-analysis-overlays,.drawing-finish,.annotation-inline-editor";
 
@@ -37,49 +36,6 @@ function priceAxisResizeTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-price-axis-resize]") !== null;
 }
 
-export function visibleDrawings(state: TerminalState): Drawing[] {
-  if (drawingToolbarSettings(state.preferences.chartSettings).drawingsHidden) return [];
-  return drawingRenderList(state).filter((drawing) =>
-    drawingVisibleOnInterval(drawing.visibility, state.preferences.timeframe)
-  );
-}
-export function ChartCanvas({
-  slot = 1,
-  supplemental,
-  drawingProjection
-}: {
-  slot?: number;
-  supplemental: TechnicalSupplementalInputs;
-  drawingProjection?: EventTarget;
-}) {
-  const { state } = useTerminal(),
-    ref = useRef<HTMLDivElement>(null);
-  useChartCanvas(ref, visibleDrawings, supplemental, drawingProjection);
-  return (
-    <div
-      id={slot === 1 ? "chart" : `chart-${slot}`}
-      className="chart-canvas"
-      ref={ref}
-      style={{ background: chartBackground(state.preferences.chartSettings) }}
-    />
-  );
-}
-interface NativePan {
-  pointerId: number;
-  chart: ChartAdapter;
-  element: HTMLDivElement;
-  start: PixelPoint;
-  started: boolean;
-}
-function finishNativePan(pan: { current: NativePan | null }) {
-  if (!pan.current) return;
-  const { chart, element, started } = pan.current;
-  pan.current = null;
-  if (started) chart.endPan?.();
-  delete element.dataset.chartPan;
-  delete element.dataset.objectCursor;
-  element.style.removeProperty("--drawing-cursor");
-}
 export function ChartGestures({
   children,
   drawingProjection
@@ -91,6 +47,7 @@ export function ChartGestures({
     body = useRef<HTMLDivElement>(null),
     contextSource = useMemo(createDrawingContextSource, []),
     pointer = useRef<HTMLSpanElement>(null),
+    selectionBox = useRef<HTMLSpanElement>(null),
     drag = useRef<DrawingDrag | null>(null),
     pan = useRef<NativePan | null>(null);
   const lowerCount = technicalIndicatorGroups(state.preferences.technicalIndicators ?? []).filter(
@@ -99,21 +56,7 @@ export function ChartGestures({
   const legacyVolume = state.preferences.engine === "kline" && state.preferences.indicators.volume;
   const minimumHeight = lowerCount ? 160 + 28 + 31 * (lowerCount + (legacyVolume ? 1 : 0)) : 0;
   const cameraInput = useCameraInput(controller);
-  useEffect(() => {
-    const finish = (event: PointerEvent) => {
-      if (event.pointerId === pan.current?.pointerId) finishNativePan(pan);
-    };
-    const blur = () => finishNativePan(pan);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", finish);
-      window.removeEventListener("blur", blur);
-      finishNativePan(pan);
-    };
-  }, []);
+  useEffect(() => bindNativePan(window, pan), []);
   useEffect(() => {
     drag.current = null;
     finishNativePan(pan);
@@ -134,35 +77,38 @@ export function ChartGestures({
   };
   const measurement = useChartMeasurementInput(controller, state, pixel, chartControls);
   const ohlc = useOhlcInspection(controller, state, pixel, chartControls);
-  const find = (p: PixelPoint, touch = false) => {
-    const chart = controller.chart;
-    if (!chart) return null;
-    const size = chart.plotSize();
-    return p.x > size.width || p.y > size.height
-      ? null
-      : hitDrawing(
-          visibleDrawings(controller.getSnapshot()),
-          p,
-          (point) => chart.pointToPixel(point),
-          size.width,
-          size.height,
-          touch ? 22 : 10,
-          {
-            selectedId: controller.getSnapshot().selectedObject,
-            hoveredId: controller.getSnapshot().hoveredDrawingId ?? null,
-            measureText: annotationMeasureText,
-            formatPrice: (value) =>
-              value.toFixed(
-                chartPriceFormat(
-                  selectedMarketRow(
-                    controller.getSnapshot().rows,
-                    controller.getSnapshot().preferences
-                  ) ?? { symbol: "", step: null }
-                ).precision
-              )
-          }
-        );
-  };
+  const find = useCallback(
+    (p: PixelPoint, touch = false) => {
+      const chart = controller.chart;
+      if (!chart) return null;
+      const size = chart.plotSize();
+      return p.x > size.width || p.y > size.height
+        ? null
+        : hitDrawing(
+            visibleDrawings(controller.getSnapshot()),
+            p,
+            (point) => chart.pointToPixel(point),
+            size.width,
+            size.height,
+            touch ? 22 : 10,
+            {
+              selectedId: controller.getSnapshot().selectedObject,
+              hoveredId: controller.getSnapshot().hoveredDrawingId ?? null,
+              measureText: annotationMeasureText,
+              formatPrice: (value) =>
+                value.toFixed(
+                  chartPriceFormat(
+                    selectedMarketRow(
+                      controller.getSnapshot().rows,
+                      controller.getSnapshot().preferences
+                    ) ?? { symbol: "", step: null }
+                  ).precision
+                )
+            }
+          );
+    },
+    [controller]
+  );
   const stop = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -189,6 +135,35 @@ export function ChartGestures({
           : "crosshair";
   };
   const { drawingInput, drawingPoint } = useChartDrawingInput(controller, state, body, drag);
+  const selection = useMemo(
+    () =>
+      createChartDrawingSelection(
+        controller,
+        selectionBox,
+        drag,
+        pan,
+        drawingInput,
+        find,
+        measurement.active
+      ),
+    [controller, drawingInput, find, measurement.active]
+  );
+  useEffect(() => selection.bind(window), [selection]);
+  useEffect(() => {
+    selection.cancel();
+  }, [
+    selection,
+    state.owner,
+    state.preferences.symbol,
+    state.preferences.instrumentUid,
+    state.preferences.timeframe,
+    state.activeTool,
+    state.dialog,
+    state.chartRevision,
+    state.profileTransition,
+    state.importingBackup,
+    state.importRecoveryRequired
+  ]);
   function down(event: ReactPointerEvent<HTMLDivElement>) {
     if (drag.current) return stop(event);
     if (
@@ -358,6 +333,10 @@ export function ChartGestures({
       style={{ minHeight: minimumHeight }}
       onPointerDownCapture={(event) => {
         if (priceAxisResizeTarget(event.target)) return;
+        if (selection.down(event)) {
+          ohlc.clear();
+          return;
+        }
         event.currentTarget.dataset.drawingTouch = String(event.pointerType === "touch");
         contextSource.down(
           event,
@@ -370,6 +349,10 @@ export function ChartGestures({
       }}
       onPointerMoveCapture={(event) => {
         if (priceAxisResizeTarget(event.target)) return;
+        if (selection.move(event)) {
+          ohlc.clear();
+          return;
+        }
         if (measurement.move(event)) {
           ohlc.clear();
           if (pointer.current) pointer.current.style.display = "none";
@@ -381,6 +364,10 @@ export function ChartGestures({
       }}
       onPointerUpCapture={(event) => {
         if (priceAxisResizeTarget(event.target)) return;
+        if (selection.up(event)) {
+          ohlc.clear();
+          return;
+        }
         cameraInput.up(event);
         if (!measurement.up(event)) {
           ohlc.up(event, Boolean(drag.current || pan.current?.started || measurement.active()));
@@ -388,21 +375,26 @@ export function ChartGestures({
         } else ohlc.clear();
       }}
       onWheelCapture={(event) => {
+        selection.cancel();
         ohlc.clear();
         cameraInput.action(event);
       }}
       onPointerCancelCapture={(event) => {
+        if (selection.cancel(event)) {
+          stop(event);
+          return;
+        }
         ohlc.cancel(event);
         measurement.cancel(event);
         cameraInput.up(event);
         cancel(event);
       }}
       onLostPointerCapture={(event) => {
+        if (selection.cancel(event)) return;
         ohlc.cancel(event);
         measurement.cancel(event);
         cameraInput.up(event);
-        // Touch taps release the browser's implicit capture after pointerup. Only loss of
-        // capture explicitly owned by an active drawing gesture can cancel its draft.
+        // Implicit touch release cancels only explicitly owned active gestures.
         if (
           (drawingInput.active() && drawingInput.owns(event.pointerId)) ||
           drag.current?.pointerId === event.pointerId ||
@@ -421,6 +413,7 @@ export function ChartGestures({
         if (!drag.current && !pan.current) cursor(event.currentTarget, "");
       }}
       onDoubleClickCapture={(event) => {
+        if (selection.click(event)) return;
         if (priceAxisResizeTarget(event.target)) return;
         if (measurement.active()) return;
         if (drawingInput.finish()) {
@@ -443,6 +436,11 @@ export function ChartGestures({
         }
       }}
       onContextMenuCapture={(event) => {
+        if (selection.active()) {
+          selection.cancel();
+          event.preventDefault();
+          return;
+        }
         if (event.target instanceof Element && event.target.closest(chartControls)) return;
         event.preventDefault();
         event.stopPropagation();
@@ -455,8 +453,10 @@ export function ChartGestures({
           target: hit ? { kind: "drawing", id: hit.id } : { kind: "chart" }
         });
       }}
+      onClickCapture={(event) => selection.click(event)}
     >
       {children}
+      <span ref={selectionBox} className="chart-selection-box" hidden aria-hidden="true" />
       <AnnotationInlineEditor projection={drawingProjection} />
       {state.activeTool &&
         isVertexTool(state.activeTool) &&

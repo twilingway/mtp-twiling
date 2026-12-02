@@ -7,14 +7,17 @@ import { INDICATOR_NAMES } from "../state.js";
 import { useTerminal } from "../context.js";
 import { ChevronIcon } from "./controls/ChevronIcon.js";
 import { ChartFitButton } from "../ChartFitButton.js";
+import { useMobileLayout } from "../use-mobile-layout.js";
 import { MobileObjectWidget, useMobileObjectWidget } from "./MobileObjectWidget.js";
 import { selectedWidgetObject } from "./mobile-object-widget.js";
 import { bindMobileObjectMenuDismiss } from "./mobile-object-menu-dismiss.js";
+import { SelectionGroupWidget } from "./SelectionGroupWidget.js";
 
 type LayerAction = "front" | "back" | "forward" | "backward";
 export function ContextMenu() {
   const { controller, state } = useTerminal();
   const mobile = useMobileObjectWidget();
+  const mobileLayout = useMobileLayout();
   const ref = useRef<HTMLDivElement>(null);
   const restoreWidgetFocus = useRef(false);
   const [expanded, setExpanded] = useState(false);
@@ -42,15 +45,32 @@ export function ContextMenu() {
     setEditing(null);
   }, [menu]);
   useEffect(() => {
-    if (!mobile) return;
-    if (menu) ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    if (menu && mobile) ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
     else if (restoreWidgetFocus.current) {
       restoreWidgetFocus.current = false;
       document.querySelector<HTMLButtonElement>(".mobile-object-widget button:last-child")?.focus();
     }
   }, [menu, mobile]);
   useEffect(() => {
-    if (!mobile) return;
+    if (!mobile) {
+      const key = (event: KeyboardEvent) => {
+        const { contextMenu: current, selectedObject } = controller.getSnapshot();
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          !current ||
+          (current.target.kind !== "drawing" && current.target.kind !== "image") ||
+          current.target.id !== selectedObject
+        )
+          return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        restoreWidgetFocus.current = true;
+        controller.setContext(null);
+      };
+      document.addEventListener("keydown", key, true);
+      return () => document.removeEventListener("keydown", key, true);
+    }
     return bindMobileObjectMenuDismiss(document, {
       current: controller.getSnapshot,
       contains: (target) => ref.current?.contains(target) ?? false,
@@ -85,6 +105,12 @@ export function ContextMenu() {
         return;
       }
       if (event.key !== "Delete") return;
+      if ((state.selectedObjects?.length ?? 0) > 1) {
+        run(controller.tools.deleteSelectedObjects());
+        event.preventDefault();
+        controller.setContext(null);
+        return;
+      }
       const id = state.selectedObject;
       if (!id) return;
       if (![...state.drawings, ...state.images].some((item) => item.id === id)) return;
@@ -94,12 +120,24 @@ export function ContextMenu() {
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [controller, state.selectedObject, state.drawings, state.images, run, mobile]);
+  }, [
+    controller,
+    state.selectedObject,
+    state.selectedObjects,
+    state.drawings,
+    state.images,
+    run,
+    mobile
+  ]);
+  if (!menu && !state.dialog && (state.selectedObjects?.length ?? 0) > 1)
+    return <SelectionGroupWidget key={`${state.owner}:${mobileLayout}`} mobile={mobileLayout} />;
   if (!menu || !target)
-    return mobile &&
-      !state.dialog &&
+    return !state.dialog &&
       selectedWidgetObject(state.selectedObject, state.drawings, state.images) ? (
-      <MobileObjectWidget key={state.selectedObject} />
+      <MobileObjectWidget
+        key={`${state.owner}:${mobileLayout ? "mobile" : "desktop"}`}
+        mobile={mobileLayout}
+      />
     ) : null;
   const act = (action: () => void) => {
     action();

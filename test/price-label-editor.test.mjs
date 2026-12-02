@@ -4,6 +4,7 @@ import { sourceModules } from "./helpers/watchlist-sections.mjs";
 
 const jsx = (type, props) => ({ type, props });
 const hooks = {
+  useCallback: (fn) => fn,
   useEffect() {},
   useMemo: (fn) => fn(),
   useRef: (value) => ({ current: value }),

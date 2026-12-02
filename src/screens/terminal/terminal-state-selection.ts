@@ -85,6 +85,7 @@ export const selectObjectTreeState = (state: TerminalState) => ({
   drawings: state.drawings,
   images: state.images,
   selectedObject: state.selectedObject,
+  selectedObjects: state.selectedObjects,
   objectPanel: state.objectPanel
 });
 

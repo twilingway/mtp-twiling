@@ -3,7 +3,8 @@ import type { Coordinate, Point } from "klinecharts";
 import { MtpModel, activeMtpPeriods } from "../model/mtp.js";
 import { TIMEFRAMES } from "../model/history-codec.js";
 import type { Candle, ChartView, DrawingPoint } from "../model/types.js";
-import { logicalForTime, timeForLogical } from "./adapter.js";
+import { logicalForTime } from "./adapter.js";
+import { createDrawingInverse } from "./drawing-inverse-projection.js";
 import { chartPriceFormat } from "./price-format.js";
 import type { ChartAdapter, ChartOptions } from "./adapter.js";
 import { beginKlinePan, freezeKlinePriceScale } from "./kline-price-scale.js";
@@ -433,14 +434,16 @@ export function makeKline(options: ChartOptions): ChartAdapter {
         paintFront();
       }
     },
-    pixelToPoint(x, y) {
-      const size = chart.getSize("candle_pane", DomPosition.Main);
-      if (!size || x < 0 || x > size.width || y < 0 || y > size.height) return null;
-      const point = fromPixel({ x, y });
-      if (point.dataIndex == null || point.value == null) return null;
-      const timestamp = timeForLogical(data, point.dataIndex, TIMEFRAMES[timeframe].ms);
-      return timestamp == null ? null : { timestamp, value: point.value };
-    },
+    pixelToPoint: createDrawingInverse(
+      () => data,
+      TIMEFRAMES[timeframe].ms,
+      () => chart.getSize("candle_pane", DomPosition.Main),
+      (x, y) => {
+        const point = fromPixel({ x, y });
+        return [point.dataIndex, point.value];
+      },
+      (index) => toPixel({ dataIndex: index }).x
+    ),
     plotSize() {
       const size = chart.getSize("candle_pane", DomPosition.Main);
       return {

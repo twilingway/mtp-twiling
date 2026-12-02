@@ -231,7 +231,9 @@ function find(element, predicate) {
 }
 test("a client-selector failure is retryable without suggesting that sign-in was removed or changing cloud settings", async () => {
   const previousWindow = globalThis.window;
+  const previousActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
   globalThis.window = { event: undefined, HTMLIFrameElement: class {} };
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const f = fixture();
   let latest;
   f.google.setClientMode = async () => {
@@ -243,11 +245,10 @@ test("a client-selector failure is retryable without suggesting that sign-in was
   }
   const root = createRoot(nullContainer());
   try {
-    flushSync(() => root.render(f.wrap(React.createElement(Reader))));
+    await React.act(async () => root.render(f.wrap(React.createElement(Reader))));
     const control = () =>
       find(latest, (element) => element.props.id === "google-drive-client-mode");
-    flushSync(() => control().props.onChange({ target: { value: "test" } }));
-    await new Promise(setImmediate);
+    await React.act(async () => control().props.onChange({ target: { value: "test" } }));
     const html = renderToStaticMarkup(latest);
     assert.match(html, /Could not change client mode/);
     assert.doesNotMatch(html, /Could not save or remove sign-in/);
@@ -258,8 +259,9 @@ test("a client-selector failure is retryable without suggesting that sign-in was
     assert.equal(f.google.getSnapshot().automatic, false);
     assert.deepEqual(f.calls, []);
   } finally {
-    flushSync(() => root.unmount());
-    await new Promise(setImmediate);
+    await React.act(async () => root.unmount());
+    if (previousActEnvironment === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    else globalThis.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
   }

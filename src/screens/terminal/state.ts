@@ -141,6 +141,7 @@ export interface TerminalState {
   activeTool: DrawingTool | null;
   preview: DrawingDraft | null;
   selectedObject: string | null;
+  selectedObjects?: string[];
   dialog: TerminalDialog;
   initialAccountSection?: "drive" | "cloud" | undefined;
   contextMenu: ContextMenu | null;

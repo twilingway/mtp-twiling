@@ -11,12 +11,14 @@ export interface ObjectSnapshot extends EditingScope {
   drawings: Drawing[];
   images: ImageAsset[];
   selectedObject: string | null;
+  selectedObjects?: string[];
 }
 export function objectSnapshot(value: ObjectSnapshot): ObjectSnapshot {
   return {
     owner: value.owner,
     symbol: value.symbol,
     selectedObject: value.selectedObject,
+    ...(value.selectedObjects && { selectedObjects: [...value.selectedObjects] }),
     drawings: structuredClone(value.drawings),
     images: value.images.map((asset) => ({ ...asset, point: { ...asset.point } }))
   };
