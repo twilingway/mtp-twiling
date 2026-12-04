@@ -37,8 +37,8 @@ cache, application data, keys, drawings or user tabs were cleared.
 - A separate runtime probe confirmed the actual MTP Worker context has
   `getContextAttributes().willReadFrequently === true`; its idle surface is released to 0 × 0.
 - A two-finger gesture changed spacing from 0.026241 to 0.035317 and the selected camera survived
-  250 subsequent updates over 20 seconds; the physical image remained complete and EGL errors
-  stayed at zero.
+  250 subsequent updates over 20 seconds; the physical image remained complete and EGL errors stayed
+  at zero.
 - The owned tab was closed, leaving all nine user tabs. Production state before/after was equal.
 - The first candidate attempt was interrupted by a phone call before measurement and is excluded.
 
