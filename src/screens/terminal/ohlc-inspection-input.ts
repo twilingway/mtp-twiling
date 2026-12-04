@@ -84,14 +84,31 @@ export function useOhlcInspection(
     const paint = (next: number | null) => {
       if (!linked) return;
       const current = controller.getSnapshot();
-      const quote =
-        touchPosition.point &&
-        controller.chart?.pixelToPoint(touchPosition.point.x, touchPosition.point.y);
-      controller.chart?.setLinkedCrosshair?.(next, quote?.value);
-      controller.setCrosshair(
-        next === null ? null : (current.candles[ohlcCandleIndex(current.candles, next)] ?? null)
-      );
-      publishWorkspaceCrosshair(controller, next);
+      const chart = controller.chart;
+      const point = touchPosition.point;
+      const quote = point && chart?.pixelToPoint(point.x, point.y);
+      const plot = chart?.plotSize();
+      const inside =
+        point &&
+        plot &&
+        quote &&
+        Number.isFinite(quote.timestamp) &&
+        Number.isFinite(quote.value) &&
+        point.x >= 0 &&
+        point.y >= 0 &&
+        point.x <= plot.width &&
+        point.y <= plot.height;
+      const bar =
+        next === null || !inside
+          ? null
+          : (current.candles[ohlcCandleIndex(current.candles, next)] ?? null);
+      if (next === null || !inside) {
+        chart?.setInspectionCrosshair?.(null);
+        chart?.setLinkedCrosshair?.(null);
+      } else if (bar) chart?.setLinkedCrosshair?.(next, quote.value);
+      else chart?.setInspectionCrosshair?.(point);
+      controller.setCrosshair(bar);
+      publishWorkspaceCrosshair(controller, bar?.timestamp ?? null);
     };
     const input = createOhlcInspection(
       scope.hold,
@@ -99,10 +116,14 @@ export function useOhlcInspection(
         timestamp = next;
         paint(next);
         if (next === null && !input.active()) linked = false;
+        const selected =
+          next !== null && ohlcCandleIndex(controller.getSnapshot().candles, next) >= 0
+            ? next
+            : null;
         setSelection((current) =>
-          current?.scope === scope && current.timestamp === next
+          current?.scope === scope && current.timestamp === selected
             ? current
-            : { scope, timestamp: next }
+            : { scope, timestamp: selected }
         );
       },
       (run, delay) => {
@@ -203,11 +224,12 @@ export function useOhlcInspection(
     const plot = chart.plotSize();
     if (touch) {
       return quote &&
+        Number.isFinite(quote.timestamp) &&
+        Number.isFinite(quote.value) &&
         point.x >= 0 &&
         point.y >= 0 &&
         point.x <= plot.width &&
-        point.y <= plot.height &&
-        ohlcCandleIndex(current.candles, quote.timestamp) >= 0
+        point.y <= plot.height
         ? quote.timestamp
         : null;
     }
@@ -280,7 +302,10 @@ export function useOhlcInspection(
       const point = pixel(event);
       if (touch(event)) touchPosition.point = point;
       const owned = inspection.owns(event.pointerId);
-      inspection.up(event.pointerId, point, sample(point, touch(event)), event.timeStamp);
+      const next = sample(point, touch(event));
+      const selected =
+        next !== null && ohlcCandleIndex(controller.getSnapshot().candles, next) >= 0 ? next : null;
+      inspection.up(event.pointerId, point, selected, event.timeStamp);
       if (owned) inspection.afterRelease();
     },
     cancel(event: PlotPointer) {

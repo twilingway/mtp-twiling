@@ -1,8 +1,9 @@
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
-import type { Candle, Timeframe } from "../model/types.js";
+import type { Candle, PixelPoint, Timeframe } from "../model/types.js";
 import type { ChartOptions, LinkedTimeWindow } from "./adapter.js";
 import { inPlot, linkedBarIndex, linkedTimeIndices } from "./layout-link.js";
 import type { LightweightMainSeries } from "./lightweight-main-series.js";
+import { setLightweightInspectionCrosshair } from "./lightweight-inspection-crosshair.js";
 
 /** Line/area points only contain time and close; report the original candle in every mode. */
 function rawCandleAt(data: readonly Candle[], time: number): Candle | null {
@@ -68,6 +69,19 @@ export function lightweightLink(
   });
   return {
     setCrosshair,
+    setInspectionCrosshair: (point: PixelPoint | null): void => {
+      linkedTimestamp = null;
+      linkedValue = undefined;
+      if (
+        !point ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        !inPlot(point.x, point.y, chart.timeScale().width(), height())
+      )
+        return clearCrosshair();
+      setLightweightInspectionCrosshair(chart, point, series);
+      linkedCrosshair = true;
+    },
     setTimeWindow(data: readonly Candle[], window: LinkedTimeWindow): void {
       const target = linkedTimeIndices(data, window, timeframe);
       const scale = chart.timeScale();

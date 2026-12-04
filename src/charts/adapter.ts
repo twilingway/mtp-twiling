@@ -83,6 +83,7 @@ export interface ChartAdapter {
   getManualPriceRange?(): { from: number; to: number } | null;
   setManualPriceRange?(range: { from: number; to: number }): void;
   setLinkedCrosshair?(timestamp: number | null, value?: number): void;
+  setInspectionCrosshair?(point: PixelPoint | null): void;
   setLinkedTimeWindow?(window: LinkedTimeWindow): void;
   fit(): void;
   /** Asynchronous indicator raster has not reached the current canvas yet. */
