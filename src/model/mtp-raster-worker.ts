@@ -88,6 +88,9 @@ scope.onmessage = ({ data }) => {
     paintMtpWorkerEdges(context, frame, prefix);
     const bitmap = surface.transferToImageBitmap();
     try {
+      // Transfer leaves a same-size blank surface; the exported bitmap owns its pixels independently.
+      surface.width = 0;
+      surface.height = 0;
       scope.postMessage({ type: "result", id: data.id, key: data.key, bitmap }, [bitmap]);
     } catch (error) {
       bitmap.close();

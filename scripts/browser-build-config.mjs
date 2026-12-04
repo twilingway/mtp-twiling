@@ -5,6 +5,7 @@ import { lightweightNativeRectPlugin } from "./lightweight-native-rect-plugin.mj
 export const installEntryPoints = { "pwa-install-entry": "src/pwa-install-entry.ts" };
 export const browserEntryPoints = {
   "app-entry": "src/main.tsx",
+  "recover-chart-view": "src/recover-chart-view.ts",
   "history-codec": "src/model/history-codec.ts",
   "market-model": "src/model/market-model.ts",
   mtp: "src/model/mtp.ts",

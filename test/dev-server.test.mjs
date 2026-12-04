@@ -160,8 +160,10 @@ test("shared browser config keeps standalone model entries and copies existing l
     "history-codec",
     "market-model",
     "mtp",
-    "mtp-raster-worker"
+    "mtp-raster-worker",
+    "recover-chart-view"
   ]);
+  assert.equal(browserEntryPoints["recover-chart-view"], "src/recover-chart-view.ts");
   assert.equal(installEntryPoints["pwa-install-entry"], "src/pwa-install-entry.ts");
   assert.equal(browserBuildOptions("project", "public").outdir, "public");
   const temporary = await mkdtemp(join(tmpdir(), "mtp-dev-license-"));

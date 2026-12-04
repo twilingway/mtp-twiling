@@ -6,7 +6,7 @@ import type { Candle, ChartView, DrawingPoint } from "../model/types.js";
 import { logicalForTime } from "./adapter.js";
 import { chartPriceFormat, lightweightPriceFormat } from "./price-format.js";
 import type { ChartAdapter, ChartOptions } from "./adapter.js";
-import { PendingChartView } from "./view-camera.js";
+import { lightweightViewRestore } from "./lightweight-view-restore.js";
 import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
 import { chartPalette } from "../model/theme.js";
 import { lightweightAxisLabels } from "./lightweight-axis-labels.js";
@@ -40,11 +40,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
   let priceFormat = chartPriceFormat(row);
   let data: Candle[] = [],
     updateDrawings = () => {},
-    settingData = false,
-    viewStaged = false,
-    restoreFrame: number | null = null,
-    settleFrame: number | null = null;
-  const pendingView = new PendingChartView();
+    settingData = false;
   let pendingPriceRange: { from: number; to: number } | undefined;
   const palette = chartPalette(settings);
   const fontSize = settings.scaleFontSize ?? 11;
@@ -215,11 +211,11 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       y = series.priceToCoordinate(point.value);
     return x == null || y == null ? null : { x, y };
   }
-  function restoreView() {
-    if (settingData) return;
-    const view = pendingView.take(data.length > 0 && chart.timeScale().width() > 0);
-    if (!view) return;
-    viewStaged = false;
+  const viewRestore = lightweightViewRestore(
+    () => !settingData && data.length > 0 && chart.timeScale().width() > 0,
+    restoreView
+  );
+  function restoreView(view: ChartView) {
     const scale = chart.timeScale(),
       spacing = view.camera?.barSpace ?? view.barSpace ?? scale.options().barSpacing;
     if (view.anchor || view.camera || view.barSpace) {
@@ -238,19 +234,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     } else if (view.from != null && view.to != null && view.from < view.to) {
       scale.setVisibleRange({ from: view.from as UTCTimestamp, to: view.to as UTCTimestamp });
     }
-    if (settleFrame !== null) cancelAnimationFrame(settleFrame);
-    settleFrame = requestAnimationFrame(() => {
-      settleFrame = null;
-    });
     updateDrawings();
-  }
-  function scheduleViewRestore() {
-    if (settingData || !viewStaged || restoreFrame !== null) return;
-    // The chart's preceding frame commits the initial fit and price-axis width.
-    restoreFrame = requestAnimationFrame(() => {
-      restoreFrame = null;
-      restoreView();
-    });
   }
   chart.timeScale().subscribeSizeChange(() => {
     if (axisResizeFrame === null) {
@@ -261,7 +245,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
         updateAxisWidth();
       });
     }
-    scheduleViewRestore();
+    viewRestore.schedule();
   });
   const projectionDelta = () =>
     technical.hasProjectedPlots() ? projectedBaseDelta(chart.timeScale(), data.length) : 0;
@@ -311,12 +295,10 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       chart,
       series,
       () => data.length,
-      () =>
-        !live.retired &&
-        !settingData &&
-        !viewStaged &&
-        restoreFrame === null &&
-        settleFrame === null,
+      () => {
+        loadedFit.cancel();
+        return !live.retired && !settingData && !viewRestore.pending();
+      },
       projectionDelta,
       () => ({ data, timeframe, minMove: priceFormat.minMove })
     ),
@@ -345,7 +327,8 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
         chart.timeScale().setVisibleRange({ from: time(first), to: time(last) });
       }
       settingData = false;
-      scheduleViewRestore();
+      loadedFit.refresh();
+      viewRestore.schedule();
     },
     updateBar(bar) {
       if (live.retired) return;
@@ -367,9 +350,10 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       else legacy.update(data, bar, historical);
       preserveLightweightProjection(chart, () => technical.setData(data), projectionDelta);
       mtp.update();
+      loadedFit.refresh();
     },
     getView() {
-      if (!data.length || viewStaged || restoreFrame !== null || settleFrame !== null) return null;
+      if (!data.length || viewRestore.pending() || loadedFit.pending()) return null;
       const scale = chart.timeScale(),
         range = scale.getVisibleLogicalRange();
       if (!range || !scale.width()) return null;
@@ -395,9 +379,8 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       };
     },
     setView(view: ChartView) {
-      pendingView.stage(view);
-      viewStaged = true;
-      scheduleViewRestore();
+      loadedFit.cancel();
+      viewRestore.stage(view);
     },
     getManualPriceRange() {
       if (live.retired || !data.length) return null;
@@ -414,7 +397,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     },
     setInspectionCrosshair: link.setInspectionCrosshair,
     setLinkedTimeWindow(window) {
-      if (!live.retired && !settingData && !viewStaged && restoreFrame === null)
+      if (!live.retired && !settingData && !viewRestore.pending() && !loadedFit.pending())
         camera.programmatic(() => link.setTimeWindow(data, window));
     },
     pointToPixel,
@@ -449,6 +432,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
         );
     },
     beginPan() {
+      loadedFit.cancel();
       const scale = series.priceScale(),
         range = scale.getVisibleRange();
       if (!range) return;
@@ -467,6 +451,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       height: technical.metrics()[0]?.height ?? container.clientHeight - 28
     }),
     fit() {
+      viewRestore.cancel();
       mtp.forceRender();
       series.priceScale().applyOptions({ autoScale: true });
       loadedFit.fit();
@@ -481,14 +466,22 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       stopTouchScroll();
       link.dispose();
       loadedFit.dispose();
-      if (restoreFrame !== null) cancelAnimationFrame(restoreFrame);
-      if (settleFrame !== null) cancelAnimationFrame(settleFrame);
+      viewRestore.cancel();
       mtp.destroy();
       technical.dispose();
       chart.remove();
     }
   };
   const live = camera.wrap(adapter);
+  live.beginViewInteraction = (changed, held) => {
+    loadedFit.cancel();
+    camera.begin(changed, held);
+  };
+  const focusPoints = live.focusPoints?.bind(live);
+  live.focusPoints = (points) => {
+    loadedFit.cancel();
+    focusPoints?.(points);
+  };
   const technical = lightweightTechnical(
     chart,
     options,

@@ -73,6 +73,7 @@ test("Lightweight can fit all loaded 15m bars, survives one reflow and suppresse
   assert.deepEqual(windows.at(-1), { from: 0, to: 19_999 });
   assert.equal(near, 0);
   frame();
+  frame(); // The resized range gets its own SDK commit and settle frame.
   onVisible({ from: 4, to: 56 });
   assert.equal(near, 1, "ordinary later navigation still reaches older history");
   assert.equal(native, 3);
