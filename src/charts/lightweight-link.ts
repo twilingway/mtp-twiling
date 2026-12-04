@@ -31,30 +31,38 @@ export function lightweightLink(
 ) {
   let linkedCrosshair = false;
   let linkedTimestamp: number | null = null;
+  let linkedValue: number | undefined;
   let refreshFrame: number | null = null;
   const clearCrosshair = () => {
     if (!linkedCrosshair) return;
     linkedCrosshair = false;
     chart.clearCrosshairPosition();
   };
-  const setCrosshair = (data: readonly Candle[], timestamp: number | null): void => {
+  const setCrosshair = (
+    data: readonly Candle[],
+    timestamp: number | null,
+    value?: number
+  ): void => {
     linkedTimestamp = timestamp;
+    linkedValue = timestamp !== null && Number.isFinite(value) ? value : undefined;
     const index = timestamp === null ? null : linkedBarIndex(data, timestamp, timeframe);
     if (index === null) return clearCrosshair();
     const bar = data[index]!;
+    const price = linkedValue ?? bar.close;
     const time = Math.floor(bar.timestamp / 1000) as UTCTimestamp;
     const scale = chart.timeScale();
     const x = scale.timeToCoordinate(time);
-    const y = series.priceToCoordinate(bar.close);
+    const y = series.priceToCoordinate(price);
     if (x === null || y === null || !inPlot(x, y, scale.width(), height())) return clearCrosshair();
     linkedCrosshair = true;
-    chart.setCrosshairPosition(bar.close, time, series);
+    chart.setCrosshairPosition(price, time, series);
   };
   chart.subscribeCrosshairMove((event) => {
     // LW recalculates the synthetic position on redraw without a source pointer event.
     if (!event.sourceEvent && (linkedCrosshair || event.point)) return;
     linkedCrosshair = false;
     linkedTimestamp = null;
+    linkedValue = undefined;
     const time = event.time ?? event.seriesData.get(series)?.time;
     onCrosshair(typeof time === "number" ? rawCandleAt(data(), time) : null);
   });
@@ -74,12 +82,16 @@ export function lightweightLink(
         // The public time scale commits its viewport on a chart frame first.
         refreshFrame = requestAnimationFrame(() => {
           refreshFrame = null;
-          if (linkedTimestamp !== null) setCrosshair(data, linkedTimestamp);
+          if (linkedTimestamp !== null) setCrosshair(data, linkedTimestamp, linkedValue);
         });
       }
     },
     dispose() {
       if (refreshFrame !== null) cancelAnimationFrame(refreshFrame);
+      refreshFrame = null;
+      linkedTimestamp = null;
+      linkedValue = undefined;
+      linkedCrosshair = false;
     }
   };
 }

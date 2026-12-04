@@ -248,6 +248,10 @@ export function createDrawingContextSource() {
   let touchObject = false,
     until = 0;
   return {
+    keyboard: () => {
+      touchObject = false;
+      until = 0;
+    },
     down(event: { pointerType: string; timeStamp: number }, object: boolean) {
       touchObject = event.pointerType === "touch" && object;
       until = Infinity;

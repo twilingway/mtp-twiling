@@ -106,6 +106,15 @@ test("object hold suppresses Android MouseEvent contextmenu, including delayed r
   assert.equal(source.suppress({ timeStamp: 2801 }), false);
   source.down({ pointerType: "touch", timeStamp: 2900 }, false);
   assert.equal(source.suppress({ timeStamp: 3400 }), false);
+  source.down({ pointerType: "touch", timeStamp: 4000 }, true);
+  source.up({ timeStamp: 4100 });
+  assert.equal(source.suppress({ timeStamp: 4101 }), true);
+  source.keyboard();
+  assert.equal(
+    source.suppress({ timeStamp: 4102 }),
+    false,
+    "keyboard menu resets drawing-touch provenance"
+  );
 });
 
 test("touch anchors have 44px targets and 26px visual diameter while mouse defaults stay unchanged", () => {
@@ -250,6 +259,11 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
   const finished = [];
   const created = [];
   const cameraCalls = [];
+  const inspectionCalls = [];
+  const openedMenus = [];
+  let inspectionOwner = null;
+  let activateInspection;
+  let keyboardMenus = 0;
   let drawingInput;
   const { registerDrawingCompletion, finishEditorDrawing } = load(
     "screens/terminal/drawing-input-completion.ts"
@@ -262,7 +276,9 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     },
     getSnapshot: () => state,
     update: (patch) => Object.assign(state, patch),
-    setContext() {},
+    setContext(value) {
+      if (value) openedMenus.push(value);
+    },
     setPreview(value) {
       state.preview = value;
     },
@@ -334,7 +350,8 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
       useCameraInput: () => ({
         down: () => cameraCalls.push("down"),
         move: () => cameraCalls.push("move"),
-        up: () => cameraCalls.push("up")
+        up: () => cameraCalls.push("up"),
+        cancel: () => cameraCalls.push("cancel")
       })
     },
     "./drawing-settings-preview.js": { drawingRenderList: (current) => current.drawings },
@@ -350,7 +367,23 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     },
     "./workspace-sync-controller.js": {},
     "./ohlc-inspection-input.js": {
-      useOhlcInspection: () => ({ down: noop, move: noop, up: noop, cancel: noop, clear: noop })
+      useOhlcInspection: (_controller, _state, _pixel, _ignored, _body, activate) => {
+        activateInspection = activate;
+        return {
+          down: noop,
+          move: (event) => inspectionCalls.push(event.pointerId),
+          up: noop,
+          cancel: noop,
+          clear: noop,
+          track: noop,
+          active: () => inspectionOwner !== null,
+          owns: (id) => inspectionOwner === id,
+          suppressContext: () => false,
+          keyboardMenu: () => keyboardMenus++,
+          touchPress: () => inspectionOwner !== null,
+          leave: noop
+        };
+      }
     },
     "./OhlcCandleCard.js": {},
     "./chart-drawing-touch.js": load("screens/terminal/chart-drawing-touch.ts"),
@@ -527,4 +560,50 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     ["down", "move", "up"],
     "plain empty drag remains native pan"
   );
+  surface.props.onPointerDownCapture(event(1, 50));
+  inspectionOwner = 1;
+  activateInspection();
+  assert.equal(target.dataset.chartPan, undefined, "inspection releases the pending native pan");
+  assert.equal(cameraCalls.at(-1), "cancel");
+  const ownedCameraBefore = cameraCalls.length;
+  const ownedMove = { ...event(1, 250), ctrlKey: true };
+  let stopped = 0;
+  ownedMove.preventDefault = () => stopped++;
+  ownedMove.stopPropagation = () => stopped++;
+  surface.props.onPointerMoveCapture(ownedMove);
+  assert.deepEqual(inspectionCalls.slice(-1), [1]);
+  assert.equal(cameraCalls.length, ownedCameraBefore, "owned inspection moves never reach camera");
+  assert.equal(target.dataset.chartPan, undefined, "owned moves cannot restart pan");
+  assert.equal(stopped, 2, "owned inspection move stops native gesture propagation");
+  surface.props.onKeyDownCapture({ key: "ContextMenu" });
+  surface.props.onKeyDownCapture({ key: "F10", shiftKey: true });
+  surface.props.onKeyDownCapture({ key: "F10", shiftKey: false });
+  assert.equal(keyboardMenus, 2, "both keyboard menu shortcuts reset touch provenance");
+  inspectionOwner = null;
+  for (const shortcut of [{ key: "ContextMenu" }, { key: "F10", shiftKey: true }]) {
+    const drawingTouch = event(1, 150);
+    surface.props.onPointerDownCapture(drawingTouch);
+    surface.props.onPointerUpCapture(drawingTouch);
+    const menuEvent = {
+      ...drawingTouch,
+      nativeEvent: { timeStamp: 101 },
+      preventDefault() {},
+      stopPropagation() {}
+    };
+    const before = openedMenus.length;
+    surface.props.onContextMenuCapture(menuEvent);
+    assert.equal(
+      openedMenus.length,
+      before,
+      "drawing tap still blocks delayed native touch contextmenu"
+    );
+    surface.props.onKeyDownCapture(shortcut);
+    surface.props.onContextMenuCapture(menuEvent);
+    assert.equal(
+      openedMenus.length,
+      before + 1,
+      "keyboard shortcut clears both context provenance guards"
+    );
+    assert.deepEqual(openedMenus.at(-1).target, { kind: "drawing", id: "line" });
+  }
 });

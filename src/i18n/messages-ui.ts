@@ -214,6 +214,7 @@ export const uiMessages = {
   ЗАКР: "C",
   Закрытие: "Close",
   "Выбранная свеча": "Selected candle",
+  "Меню графика": "Chart menu",
   "Ширина правой панели": "Right panel width",
   "Перетащите, чтобы изменить ширину панели": "Drag to resize panel",
   "Правая панель": "Right panel",

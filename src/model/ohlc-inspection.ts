@@ -15,13 +15,15 @@ type Schedule = (run: () => void, delay: number) => () => void;
 export function createOhlcInspection(
   onHold: boolean,
   show: (timestamp: number | null) => void,
-  schedule: Schedule
+  schedule: Schedule,
+  onTouchActivate?: (timestamp: number) => void
 ) {
   let pending: (() => void) | undefined;
+  let timerGeneration = 0;
   let hovered: number | null = null;
   let pinned = false;
   let visible: number | null = null;
-  let press: (Press & { timestamp: number; shown: boolean; dismiss: boolean }) | null = null;
+  let press: (Press & { timestamp: number | null; shown: boolean; dismiss: boolean }) | null = null;
 
   function publish(timestamp: number | null) {
     if (visible === timestamp) return;
@@ -30,8 +32,18 @@ export function createOhlcInspection(
   }
 
   function stopTimer() {
+    timerGeneration++;
     pending?.();
     pending = undefined;
+  }
+
+  function startTimer(run: () => void) {
+    const generation = timerGeneration;
+    pending = schedule(() => {
+      if (generation !== timerGeneration) return;
+      pending = undefined;
+      run();
+    }, OHLC_HOLD_MS);
   }
 
   function clear() {
@@ -46,10 +58,17 @@ export function createOhlcInspection(
     return Math.hypot(point.x - start.x, point.y - start.y) > tapSlop;
   }
 
+  function active() {
+    return press?.touch === true && press.shown;
+  }
+
   return {
     clear,
     leave: () => {
-      if (!pinned || press) clear();
+      if (press && active()) {
+        press.timestamp = null;
+        publish(null);
+      } else if (!pinned || press) clear();
     },
     hover(timestamp: number | null) {
       if (press || pinned || hovered === timestamp) return;
@@ -57,7 +76,7 @@ export function createOhlcInspection(
       hovered = timestamp;
       if (onHold && timestamp !== null) {
         publish(null);
-        pending = schedule(() => publish(timestamp), OHLC_HOLD_MS);
+        startTimer(() => publish(timestamp));
       } else publish(timestamp);
     },
     down(input: Press, timestamp: number | null) {
@@ -70,23 +89,37 @@ export function createOhlcInspection(
       const current = { ...input, timestamp, shown: false, dismiss: pinned };
       press = current;
       if (!pinned) publish(null);
-      if (onHold && !current.dismiss) {
-        pending = schedule(() => {
+      if (current.touch || (onHold && !current.dismiss)) {
+        startTimer(() => {
+          if (press !== current) return;
           current.shown = true;
           pinned = input.touch;
-          publish(timestamp);
-        }, OHLC_HOLD_MS);
+          if (current.touch) onTouchActivate?.(current.timestamp);
+          if (press === current) publish(current.timestamp);
+        });
       }
     },
+    active,
+    owns: (id: number) => active() && press?.id === id,
     hasPress: (id: number) => press?.id === id,
     move(id: number, point: PixelPoint, sample: () => number | null) {
-      if (press?.id === id && (moved(press.point, point) || sample() !== press.timestamp)) clear();
+      if (press?.id !== id) return;
+      if (active()) {
+        const timestamp = sample();
+        press.timestamp = timestamp;
+        publish(timestamp);
+      } else if (moved(press.point, point) || sample() !== press.timestamp) clear();
     },
     up(id: number, point: PixelPoint, timestamp: number | null, endedAt: number) {
       if (press?.id !== id) return;
       const current = press;
       press = null;
       stopTimer();
+      if (current.touch && current.shown) {
+        pinned = timestamp !== null;
+        publish(timestamp);
+        return;
+      }
       if (
         !current.touch ||
         moved(current.point, point) ||
@@ -106,6 +139,6 @@ export function createOhlcInspection(
     cancel(id: number) {
       if (press?.id === id) clear();
     },
-    touchPress: () => onHold && press?.touch === true
+    touchPress: () => press?.touch === true
   };
 }

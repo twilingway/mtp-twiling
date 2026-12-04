@@ -384,8 +384,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
       pendingPriceRange = range;
       camera.programmatic(flushView);
     },
-    setLinkedCrosshair(timestamp) {
-      if (!live.retired) link.setCrosshair(dataReady ? data : [], timestamp);
+    setLinkedCrosshair(timestamp, value) {
+      if (!live.retired) link.setCrosshair(dataReady ? data : [], timestamp, value);
     },
     setLinkedTimeWindow(window) {
       if (!live.retired && dataReady) camera.programmatic(() => link.setTimeWindow(data, window));

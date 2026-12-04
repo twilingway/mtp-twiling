@@ -15,6 +15,7 @@ import { ChartFitProgress } from "./ChartFitProgress.js";
 import { ImageLayer } from "./ImageLayer.js";
 import { DrawingAxisLabels } from "./DrawingAxisLabels.js";
 import { SelectedDrawingLock } from "./SelectedDrawingLock.js";
+import { ChartMenuButton } from "./ChartMenuButton.js";
 import { CandleCountdown } from "./CandleCountdown.js";
 import { IndicatorLegend } from "./IndicatorLegend.js";
 import { ohlcDisplayMode } from "../../model/ohlc-legend.js";
@@ -174,6 +175,7 @@ export function ChartPanel({
             </span>
             <InlineTimeframeControl slot={slot} provider={row?.providerRef?.provider} />
             <SelectedDrawingLock />
+            <ChartMenuButton />
             {ohlcMode === "icon" && <ChartOhlcMeta />}
           </div>
           <ChartRangeControl slot={slot} placement="plot" />

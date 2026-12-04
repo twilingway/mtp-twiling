@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import { precision } from "../../charts/adapter.js";
+import { formatBarTime } from "../../i18n/bar-time.js";
 import { t } from "../../i18n/messages.js";
-import { currentDisplayPreferences } from "../../i18n/preferences.js";
+import { displayPreferences } from "../../i18n/preferences.js";
+import { NATIVE_PERIOD_LABELS } from "../../model/intervals/native-timeframes.js";
 import {
   createOhlcLegend,
   formatOhlcValue,
@@ -71,7 +73,7 @@ export function OhlcCandleCard({
         card.style.visibility = "hidden";
         return;
       }
-      card.style.maxWidth = `${availableWidth}px`;
+      card.style.maxWidth = `${Math.min(availableWidth, 300)}px`;
       card.style.maxHeight = `${panelBottom - visibleTop}px`;
       card.toggleAttribute("data-compact", availableWidth < 165 || panelBottom - visibleTop < 118);
       const { width, height } = card.getBoundingClientRect();
@@ -108,7 +110,12 @@ export function OhlcCandleCard({
   const settings = state.preferences.chartSettings;
   const { background, text, muted, border } = chartPalette(settings);
   const legend = createOhlcLegend(bar, state.candles[index - 1]?.close, settings);
-  const locale = currentDisplayPreferences().locale;
+  const locale = displayPreferences(state.preferences).locale;
+  const timeframe = state.preferences.timeframe;
+  const barTime = formatBarTime(bar.timestamp, timeframe ?? "", state.preferences);
+  const period = timeframe ? t(NATIVE_PERIOD_LABELS[timeframe], locale) : "";
+  const heading = [row?.symbol ?? state.preferences.symbol, period].filter(Boolean).join(" · ");
+  const dateTime = [barTime.date, barTime.time, barTime.timeZone].filter(Boolean).join(" · ");
   const volume =
     Number.isFinite(bar.volume) && bar.volume >= 0
       ? volumeNumber[locale].format(bar.volume === 0 ? 0 : bar.volume)
@@ -117,6 +124,7 @@ export function OhlcCandleCard({
     backgroundColor: background,
     color: text,
     borderColor: border,
+    "--ohlc-card-border": border,
     "--ohlc-card-muted": muted,
     "--ohlc-card-change": legend.change === null ? muted : legend.color
   };
@@ -125,18 +133,24 @@ export function OhlcCandleCard({
       ref={node}
       className="ohlc-candle-card"
       role="group"
-      aria-label={t("Выбранная свеча")}
+      aria-label={t("Выбранная свеча", locale)}
       style={style}
     >
+      <div className="ohlc-card-heading">
+        {heading && <strong title={heading}>{heading}</strong>}
+        <span className="ohlc-card-time" title={dateTime}>
+          {dateTime}
+        </span>
+      </div>
       <dl className="ohlc-card-fields">
         {priceFields.map(([key, label]) => (
           <div key={key}>
-            <dt>{t(label)}</dt>
+            <dt>{t(label, locale)}</dt>
             <dd>{formatOhlcValue(legend.values[key], digits)}</dd>
           </div>
         ))}
         <div className="ohlc-card-change">
-          <dt>{t("Изменение:").replace(/:$/, "")}</dt>
+          <dt>{t("Изменение:", locale).replace(/:$/, "")}</dt>
           <dd>
             <span>{formatOhlcValue(legend.change, digits, true)}</span>
             {legend.change !== null && (
@@ -147,7 +161,7 @@ export function OhlcCandleCard({
           </dd>
         </div>
         <div>
-          <dt>{t("Объём")}</dt>
+          <dt>{t("Объём", locale)}</dt>
           <dd>{volume}</dd>
         </div>
       </dl>

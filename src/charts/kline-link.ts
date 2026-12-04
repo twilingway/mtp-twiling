@@ -18,18 +18,24 @@ export function klineLink(
 ) {
   let linkedCrosshair = false;
   let linkedTimestamp: number | null = null;
+  let linkedValue: number | undefined;
   const clearCrosshair = () => {
     if (!linkedCrosshair) return;
     linkedCrosshair = false;
     // 9.8 defaults nullish pane IDs to candle_pane. A non-string ID hides both native axes and lines.
     chart.executeAction(ActionType.OnCrosshairChange, { paneId: false });
   };
-  const setCrosshair = (data: readonly Candle[], timestamp: number | null): void => {
+  const setCrosshair = (
+    data: readonly Candle[],
+    timestamp: number | null,
+    value?: number
+  ): void => {
     linkedTimestamp = timestamp;
+    linkedValue = timestamp !== null && Number.isFinite(value) ? value : undefined;
     const dataIndex = timestamp === null ? null : linkedBarIndex(data, timestamp, timeframe);
     if (dataIndex === null) return clearCrosshair();
     const size = chart.getSize(paneId, DomPosition.Main);
-    const { x, y } = toPixel({ dataIndex, value: data[dataIndex]!.close });
+    const { x, y } = toPixel({ dataIndex, value: linkedValue ?? data[dataIndex]!.close });
     // KLine floors X; half a pixel keeps the hover in its own cell even at 1px spacing.
     const hoverX = x == null ? NaN : x + 0.5;
     if (!size || y == null || !inPlot(hoverX, y, size.width, size.height)) return clearCrosshair();
@@ -40,6 +46,7 @@ export function klineLink(
     acceptNativeCrosshair() {
       linkedCrosshair = false;
       linkedTimestamp = null;
+      linkedValue = undefined;
     },
     setCrosshair,
     setTimeWindow(data: readonly Candle[], window: LinkedTimeWindow): void {
@@ -59,7 +66,7 @@ export function klineLink(
         const distance = width - spacing / 2 - x;
         if (Math.abs(distance) > 0.5) chart.scrollByDistance(distance, 0);
       }
-      if (linkedTimestamp !== null) setCrosshair(data, linkedTimestamp);
+      if (linkedTimestamp !== null) setCrosshair(data, linkedTimestamp, linkedValue);
     }
   };
 }
