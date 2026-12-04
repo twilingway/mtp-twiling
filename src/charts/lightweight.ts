@@ -456,7 +456,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       series.priceScale().applyOptions({ autoScale: true });
       loadedFit.fit();
     },
-    renderPending: () => mtp.pending(),
+    renderPending: () => loadedFit.pending() || mtp.pending(),
     redrawDrawings: () => updateDrawings(),
     destroy() {
       calendar.dispose();

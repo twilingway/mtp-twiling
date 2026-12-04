@@ -499,7 +499,7 @@ export function nativeFixture(engine, initial = [], configuration = {}, configur
   }
   const mtp = {
     activeMtpPeriods: (indicators) => (indicators.mtp160 ? [160] : []),
-    lightweightMtp: () => ({ update() {}, destroy() {}, forceRender() {} }),
+    lightweightMtp: () => ({ update() {}, destroy() {}, forceRender() {}, pending: () => false }),
     MtpModel: class {
       bounds = [];
       reset(data) {

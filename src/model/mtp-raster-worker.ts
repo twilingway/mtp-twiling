@@ -77,7 +77,8 @@ scope.onmessage = ({ data }) => {
     surface.height = 0;
     surface.width = frame.width;
     surface.height = frame.height;
-    const context = surface.getContext("2d");
+    // The overscan fence reads pixels; select readback-friendly backing at context creation.
+    const context = surface.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("Worker 2D context unavailable");
     context.setTransform(frame.horizontalRatio, 0, 0, frame.verticalRatio, frame.padX, frame.padY);
     context.lineCap = frame.lineCap;
