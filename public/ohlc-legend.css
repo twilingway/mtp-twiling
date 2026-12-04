@@ -39,6 +39,24 @@
   align-items: baseline;
   margin: 0;
 }
+.ohlc-card-heading {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 5px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--ohlc-card-border, var(--border));
+}
+.ohlc-card-heading > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ohlc-card-time {
+  color: var(--ohlc-card-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 .ohlc-card-fields > div {
   display: contents;
 }

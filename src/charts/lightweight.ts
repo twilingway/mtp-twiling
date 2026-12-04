@@ -409,8 +409,8 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
       if (data.length) camera.programmatic(() => series.priceScale().setVisibleRange(range));
       else pendingPriceRange = range;
     },
-    setLinkedCrosshair(timestamp) {
-      if (!live.retired) link.setCrosshair(data, timestamp);
+    setLinkedCrosshair(timestamp, value) {
+      if (!live.retired) link.setCrosshair(data, timestamp, value);
     },
     setLinkedTimeWindow(window) {
       if (!live.retired && !settingData && !viewStaged && restoreFrame === null)

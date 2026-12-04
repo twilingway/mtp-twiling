@@ -82,7 +82,7 @@ export interface ChartAdapter {
   /** Transient range used when replacing the native chart for the same instrument. */
   getManualPriceRange?(): { from: number; to: number } | null;
   setManualPriceRange?(range: { from: number; to: number }): void;
-  setLinkedCrosshair?(timestamp: number | null): void;
+  setLinkedCrosshair?(timestamp: number | null, value?: number): void;
   setLinkedTimeWindow?(window: LinkedTimeWindow): void;
   fit(): void;
   /** Asynchronous indicator raster has not reached the current canvas yet. */

@@ -1,0 +1,17 @@
+.chart-heading .chart-menu-button {
+  display: none;
+}
+@media (max-width: 800px), (pointer: coarse) {
+  .chart-heading .chart-menu-button {
+    display: inline-flex;
+    flex: 0 0 32px;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    font-size: 24px;
+    line-height: 1;
+    pointer-events: auto;
+  }
+}

@@ -74,7 +74,11 @@ export function ChartGestures({
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   const measurement = useChartMeasurementInput(controller, state, pixel, chartControls);
-  const ohlc = useOhlcInspection(controller, state, pixel, chartControls);
+  const inspectTouch = useCallback(() => {
+    finishNativePan(pan);
+    cameraInput.cancel();
+  }, [cameraInput]);
+  const ohlc = useOhlcInspection(controller, state, pixel, chartControls, body, inspectTouch);
   const find = useCallback(
     (p: PixelPoint, touch = false) => findChartDrawing(controller, p, touch),
     [controller]
@@ -308,8 +312,10 @@ export function ChartGestures({
     <div
       ref={body}
       className={`chart-body ${state.activeTool ? "drawing-active" : ""}`}
+      tabIndex={0}
       style={{ minHeight: minimumHeight }}
       onPointerDownCapture={(event) => {
+        ohlc.track(event);
         if (priceAxisResizeTarget(event.target)) return;
         if (selection.down(event)) {
           ohlc.clear();
@@ -327,6 +333,11 @@ export function ChartGestures({
       }}
       onPointerMoveCapture={(event) => {
         if (priceAxisResizeTarget(event.target)) return;
+        if (ohlc.owns(event.pointerId)) {
+          ohlc.move(event, false);
+          stop(event);
+          return;
+        }
         if (selection.move(event)) {
           ohlc.clear();
           return;
@@ -422,7 +433,12 @@ export function ChartGestures({
         if (event.target instanceof Element && event.target.closest(chartControls)) return;
         event.preventDefault();
         event.stopPropagation();
-        if (ohlc.touchPress() || contextSource.suppress(event.nativeEvent)) return;
+        if (
+          ohlc.suppressContext(event.nativeEvent) ||
+          ohlc.touchPress() ||
+          contextSource.suppress(event.nativeEvent)
+        )
+          return;
         const hit = find(pixel(event));
         controller.selectObject(hit?.id ?? null);
         controller.setContext({
@@ -432,6 +448,12 @@ export function ChartGestures({
         });
       }}
       onClickCapture={(event) => selection.click(event)}
+      onKeyDownCapture={(event) => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          ohlc.keyboardMenu();
+          contextSource.keyboard();
+        }
+      }}
     >
       {children}
       <span ref={selectionBox} className="chart-selection-box" hidden aria-hidden="true" />
