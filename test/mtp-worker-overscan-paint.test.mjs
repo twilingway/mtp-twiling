@@ -210,7 +210,8 @@ function workerHarness(options = {}) {
     canvases = [],
     allocations = [],
     bitmaps = [],
-    postAttempts = [];
+    postAttempts = [],
+    contextRequests = [];
   const { context, commands } = recorder(options);
   class Canvas {
     constructor(width, height) {
@@ -240,7 +241,16 @@ function workerHarness(options = {}) {
       allocations.push([this.w, this.h]);
       assert.ok(this.w <= 4096 && this.h <= 4096 && this.w * this.h <= 4 * 1024 * 1024);
     }
-    getContext() {
+    getContext(selector, settings) {
+      // Canvas context creation settings are fixed by the first request, including after resize.
+      this.creationSettings ??= Object.freeze({ willReadFrequently: false, ...settings });
+      contextRequests.push({
+        canvas: this,
+        selector,
+        requested: { ...settings },
+        creationSettings: this.creationSettings,
+        commandsBeforeRequest: commands.length
+      });
       return context;
     }
     transferToImageBitmap() {
@@ -297,9 +307,44 @@ function workerHarness(options = {}) {
     commands,
     bitmaps,
     postAttempts,
+    contextRequests,
     allocatedArea: () => canvases.reduce((sum, canvas) => sum + canvas.width * canvas.height, 0)
   };
 }
+
+test("Worker requests readback-friendly backing before painting and keeps it across reused jobs", () => {
+  const worker = workerHarness();
+  assert.equal(worker.contextRequests.length, 0, "handshake must not allocate a drawing context");
+  const first = fixture({ width: 1531, height: 2601 });
+  worker.send({ type: "render", id: 1, key: "first", ...first });
+  assert.equal(worker.messages.at(-1).type, "result");
+  const initial = worker.contextRequests[0];
+  assert.equal(initial.selector, "2d");
+  assert.deepEqual(initial.requested, { willReadFrequently: true });
+  assert.equal(initial.creationSettings.willReadFrequently, true);
+  assert.equal(initial.commandsBeforeRequest, 0, "backing is selected before the first paint");
+  assert.ok(worker.commands.some(([command]) => command === "stroke"));
+  const completedCommands = worker.commands.length;
+
+  worker.send({ type: "render", id: 2, key: "second", ...fixture({ width: 4096, height: 1024 }) });
+  assert.equal(worker.messages.at(-1).type, "result");
+  assert.equal(worker.canvases.length, 1);
+  assert.equal(worker.contextRequests.length, 2);
+  const reused = worker.contextRequests[1];
+  assert.equal(reused.canvas, initial.canvas);
+  assert.equal(
+    reused.creationSettings,
+    initial.creationSettings,
+    "resize does not replace context creation settings"
+  );
+  assert.deepEqual(reused.requested, { willReadFrequently: true });
+  assert.equal(
+    reused.commandsBeforeRequest,
+    completedCommands,
+    "no second-job paint precedes its context request"
+  );
+  assert.equal(worker.allocatedArea(), 0);
+});
 
 test("exported images retain their pixels while the reusable Worker canvas holds no idle area", () => {
   const worker = workerHarness();

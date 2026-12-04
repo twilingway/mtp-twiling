@@ -19,11 +19,13 @@ export function lightweightLoadedFit(
   const normalMinimum = scale.options().minBarSpacing || 0.5;
   let minimum = normalMinimum;
   let fitting = false;
+  let requested: { bars: number; width: number } | null = null;
   let fitFrame: number | null = null;
   const dispose = () => {
     if (fitFrame !== null) cancelAnimationFrame(fitFrame);
     fitFrame = null;
     fitting = false;
+    requested = null;
   };
   const updateMinimum = () => {
     const width = scale.width();
@@ -36,8 +38,12 @@ export function lightweightLoadedFit(
   };
   const refresh = () => {
     updateMinimum();
-    const bars = count();
-    if (!fitting || !bars || scale.width() <= 0) return;
+    const bars = count(),
+      width = scale.width();
+    if (!fitting || !bars || width <= 0) return;
+    // Price ticks and unchanged size notifications must not postpone the SDK settle frames.
+    if (requested?.bars === bars && requested.width === width) return;
+    requested = { bars, width };
     if (fitFrame !== null) cancelAnimationFrame(fitFrame);
     scale.setVisibleLogicalRange({ from: 0, to: bars - 1 });
     // Each data/size change may queue a new SDK commit followed by a price-axis reflow.

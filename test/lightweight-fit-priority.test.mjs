@@ -155,3 +155,85 @@ for (const action of ["resetView", "zoom", "focusPoints"])
     assert.ok(f.adapter.getView(), "Fit must stop blocking later navigation captures");
     f.adapter.destroy();
   });
+
+test("quote updates and same-size notifications every frame cannot keep Fit pending", () => {
+  const f = fixture();
+  const last = candles(1, 10_593)[0];
+  f.adapter.fit();
+  assert.equal(f.adapter.renderPending(), true, "Fit progress includes the queued camera commit");
+  for (let frame = 0; frame < 120; frame++) {
+    f.adapter.updateBar({ ...last, close: 100 + (frame % 3) });
+    f.resize();
+    f.frame();
+    if (frame >= 1) {
+      assert.ok(f.adapter.getView(), "unchanged geometry must settle in two RAF");
+      assert.equal(f.adapter.renderPending(), false, "ordinary ticks cannot keep progress busy");
+    }
+  }
+  assert.equal(f.windows.length, 1, "120 ordinary ticks must not enqueue 120 new Fit ranges");
+  assert.equal(f.near(), 0);
+  assert.deepEqual(f.windows[0], { from: 0, to: 10_593 });
+  assert.equal(f.camera().spacing, f.adapter.plotSize().width / 10_594);
+  f.adapter.beginViewInteraction(true);
+  f.native.timeScale().applyOptions({ barSpacing: 4, rightOffset: -300 });
+  for (let frame = 0; frame < 8; frame++) {
+    f.adapter.updateBar({ ...last, close: 103 + (frame % 2) });
+    f.resize();
+    f.frame();
+  }
+  assert.equal(f.windows.length, 1);
+  assert.deepEqual(f.camera(), { spacing: 4, offset: -300 });
+  f.adapter.destroy();
+});
+
+test("only real loaded-count or width changes extend the pending all-loaded Fit", () => {
+  const f = fixture();
+  f.adapter.fit();
+  f.resize();
+  f.frame();
+  assert.equal(f.windows.length, 1);
+  f.adapter.updateBar(candles(1, 10_594)[0]);
+  f.resize();
+  assert.equal(f.windows.length, 2);
+  assert.deepEqual(f.windows.at(-1), { from: 0, to: 10_594 });
+  f.frame();
+  f.adapter.setData(candles(12_000, -1405), false);
+  f.resize();
+  assert.equal(f.windows.length, 3);
+  assert.deepEqual(f.windows.at(-1), { from: 0, to: 11_999 });
+  f.frame();
+  f.container.clientWidth = 390;
+  f.resize();
+  f.resize();
+  assert.equal(f.windows.length, 4);
+  for (let frame = 0; frame < 4; frame++) {
+    f.adapter.updateBar({ ...candles(1, 10_594)[0], close: 102 + frame });
+    f.resize();
+    f.frame();
+  }
+  assert.equal(f.windows.length, 4);
+  assert.equal(f.camera().spacing, f.adapter.plotSize().width / 12_000);
+  assert.ok(f.adapter.getView());
+  f.adapter.destroy();
+});
+
+test("cancel after the SDK commit prevents ticks, append and real resize from reviving Fit", () => {
+  const f = fixture();
+  f.adapter.fit();
+  f.frame();
+  f.adapter.beginViewInteraction(true);
+  f.native.timeScale().applyOptions({ barSpacing: 0.012, rightOffset: 1200 });
+  f.adapter.updateBar(candles(1, 10_594)[0]);
+  f.container.clientWidth = 390;
+  f.resize();
+  f.ready();
+  assert.equal(f.windows.length, 1);
+  assert.deepEqual(f.camera(), { spacing: 0.012, offset: 1200 });
+  assert.ok(f.adapter.getView());
+  f.adapter.fit();
+  f.ready();
+  assert.equal(f.windows.length, 2, "a later explicit Fit always starts a fresh request");
+  assert.deepEqual(f.windows.at(-1), { from: 0, to: 10_594 });
+  assert.equal(f.camera().spacing, f.adapter.plotSize().width / 10_595);
+  f.adapter.destroy();
+});
