@@ -32,6 +32,31 @@ ${renderer}.prototype.${method} = function(scope) {
 `;
 }
 
+/** Use the native pointer path without converting a future coordinate to a data timepoint. */
+function extendCoordinateCrosshairApi(source, mode) {
+  const development = mode === "development";
+  const anchor = development
+    ? "    setCrosshairPosition(price, horizontalPosition, seriesApi) {"
+    : "setCrosshairPosition(t,i,s){";
+  const seriesMap = development ? "_private__seriesMap" : "Ag";
+  const model = development ? "_private__chartWidget._internal_model()" : "Hf.Qt()";
+  const paneForSource = development ? "_internal_paneForSource" : "Hn";
+  const currentPosition = development ? "_internal_setAndSaveCurrentPosition" : "Tc";
+  return replaceOnce(
+    source,
+    anchor,
+    `/* MTP build modification: public coordinate crosshair API, original setters unchanged. */
+    setCrosshairPositionByCoordinates(x, y, seriesApi) {
+        const series = this.${seriesMap}.get(seriesApi);
+        if (series === undefined) return;
+        const pane = this.${model}.${paneForSource}(series);
+        if (pane === null) return;
+        this.${model}.${currentPosition}(x, y, null, pane, true);
+    }
+${anchor}`
+  );
+}
+
 export function transformLightweightNativeRect(source, mode, sdkVersion = version) {
   if (sdkVersion !== version || !Object.hasOwn(hashes, mode))
     throw new Error(`Lightweight native rect: unsupported SDK ${sdkVersion}/${mode}`);
@@ -44,15 +69,18 @@ export function transformLightweightNativeRect(source, mode, sdkVersion = versio
       "_internal_wickVisible: candlestickStyleProps.wickVisible,",
       "mtpNativeRectCull: candlestickStyleProps.mtpNativeRectCull,\n            _internal_wickVisible: candlestickStyleProps.wickVisible,"
     );
-    return replaceOnce(
-      source,
-      "class SeriesCandlesticksPaneView extends BarsPaneViewBase {",
-      wrapper(
-        "PaneRendererCandlesticks",
-        "_internal__drawImpl",
-        "_private__data",
-        "_internal_barSpacing"
-      ) + "class SeriesCandlesticksPaneView extends BarsPaneViewBase {"
+    return extendCoordinateCrosshairApi(
+      replaceOnce(
+        source,
+        "class SeriesCandlesticksPaneView extends BarsPaneViewBase {",
+        wrapper(
+          "PaneRendererCandlesticks",
+          "_internal__drawImpl",
+          "_private__data",
+          "_internal_barSpacing"
+        ) + "class SeriesCandlesticksPaneView extends BarsPaneViewBase {"
+      ),
+      mode
     );
   }
   source = replaceOnce(
@@ -60,10 +88,13 @@ export function transformLightweightNativeRect(source, mode, sdkVersion = versio
     "BM:t.wickVisible,Mi:t.borderVisible,lt:this.hg",
     "mtpNativeRectCull:t.mtpNativeRectCull,BM:t.wickVisible,Mi:t.borderVisible,lt:this.hg"
   );
-  return replaceOnce(
-    source,
-    "class Ce extends Me{",
-    wrapper("xe", "et", "Yt", "mu") + "class Ce extends Me{"
+  return extendCoordinateCrosshairApi(
+    replaceOnce(
+      source,
+      "class Ce extends Me{",
+      wrapper("xe", "et", "Yt", "mu") + "class Ce extends Me{"
+    ),
+    mode
   );
 }
 

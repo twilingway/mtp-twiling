@@ -387,6 +387,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     setLinkedCrosshair(timestamp, value) {
       if (!live.retired) link.setCrosshair(dataReady ? data : [], timestamp, value);
     },
+    setInspectionCrosshair: link.setInspectionCrosshair,
     setLinkedTimeWindow(window) {
       if (!live.retired && dataReady) camera.programmatic(() => link.setTimeWindow(data, window));
     },

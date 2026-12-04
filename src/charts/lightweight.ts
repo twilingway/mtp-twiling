@@ -412,6 +412,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
     setLinkedCrosshair(timestamp, value) {
       if (!live.retired) link.setCrosshair(data, timestamp, value);
     },
+    setInspectionCrosshair: link.setInspectionCrosshair,
     setLinkedTimeWindow(window) {
       if (!live.retired && !settingData && !viewStaged && restoreFrame === null)
         camera.programmatic(() => link.setTimeWindow(data, window));

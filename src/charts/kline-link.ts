@@ -1,6 +1,6 @@
 import { ActionType, DomPosition } from "klinecharts";
 import type { Chart, Coordinate, Point } from "klinecharts";
-import type { Candle, Timeframe } from "../model/types.js";
+import type { Candle, PixelPoint, Timeframe } from "../model/types.js";
 import type { LinkedTimeWindow } from "./adapter.js";
 import { inPlot, linkedBarIndex, linkedTimeIndices } from "./layout-link.js";
 
@@ -49,6 +49,21 @@ export function klineLink(
       linkedValue = undefined;
     },
     setCrosshair,
+    setInspectionCrosshair: (point: PixelPoint | null): void => {
+      linkedTimestamp = null;
+      linkedValue = undefined;
+      const size = chart.getSize(paneId, DomPosition.Main);
+      if (
+        !point ||
+        !size ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        !inPlot(point.x, point.y, size.width, size.height)
+      )
+        return clearCrosshair();
+      linkedCrosshair = true;
+      chart.executeAction(ActionType.OnCrosshairChange, { x: point.x, y: point.y, paneId });
+    },
     setTimeWindow(data: readonly Candle[], window: LinkedTimeWindow): void {
       const target = linkedTimeIndices(data, window, timeframe);
       const width = chart.getSize(paneId, DomPosition.Main)?.width;

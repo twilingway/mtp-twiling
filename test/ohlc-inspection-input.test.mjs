@@ -32,6 +32,7 @@ function fixture(mode = "candle", onHold = false) {
   const nativeListeners = new Map(),
     windowListeners = new Map();
   const crosshairs = [],
+    inspections = [],
     selected = [],
     published = [],
     sdk = [];
@@ -170,7 +171,8 @@ function fixture(mode = "candle", onHold = false) {
       pixelToPoint: (x, y) => ({ timestamp: Math.round(x / 100) * 1000, value: 500 - y }),
       pointToPixel: ({ timestamp, value }) => ({ x: timestamp / 10, y: 500 - value }),
       plotSize: () => ({ width: 400, height: 500 }),
-      setLinkedCrosshair: (timestamp, value) => crosshairs.push({ timestamp, value })
+      setLinkedCrosshair: (timestamp, value) => crosshairs.push({ timestamp, value }),
+      setInspectionCrosshair: (point) => inspections.push(point)
     },
     setCrosshair: (bar) => selected.push(bar)
   };
@@ -234,6 +236,7 @@ function fixture(mode = "candle", onHold = false) {
     state,
     controller,
     crosshairs,
+    inspections,
     selected,
     published,
     nativeListeners,
@@ -321,11 +324,11 @@ for (const mode of ["candle", "corner", "icon", "hidden"]) {
   });
 }
 
-test("pre-hold pan, empty future bars and controls never claim inspection", (t) => {
+test("pre-hold pan, off-plot points and controls never claim inspection", (t) => {
   const f = fixture();
   t.after(() => f.dispose());
   for (const pointer of [
-    f.event(400),
+    f.event(401),
     f.event(-1),
     f.event(100, 501),
     f.event(100, 20, { target: new f.Control() })
@@ -627,3 +630,154 @@ test("mouse retains candle hit testing and direct hover only in candle display",
     assert.equal(f.crosshairs.length, 0, "mouse hover does not take linked crosshair ownership");
   }
 });
+
+for (const onHold of [false, true]) {
+  for (const mode of ["candle", "corner", "icon", "hidden"]) {
+    test(`future-space hold enters real bar columns without a new gesture: hold=${onHold}, mode=${mode}`, (t) => {
+      const f = fixture(mode, onHold);
+      t.after(() => f.dispose());
+      f.down(f.event(400, 20));
+      f.native("touchstart", [f.touch(1, 400, 20)]);
+      f.advance(479);
+      assert.equal(f.input().active(), false);
+      f.advance(1);
+      assert.equal(f.input().owns(1), true);
+      assert.equal(f.activations(), 1);
+      assert.deepEqual(f.inspections.at(-1), { x: 400, y: 20 });
+      assert.equal(f.input().timestamp, null, "projected time never supplies a market card");
+      assert.equal(f.selected.at(-1), null);
+      assert.equal(f.published.at(-1), null, "future timestamps never reach workspace bar sync");
+      assert.equal(f.crosshairs.length, 0, "future position uses its own renderer API");
+      f.input().move(f.event(400, 80), false);
+      assert.deepEqual(f.inspections.at(-1), { x: 400, y: 80 });
+      assert.equal(f.native("touchmove", [f.touch(1, 400, 80)]).defaultPrevented, true);
+      assert.equal(f.sdk.length, 0, "future hold never arms the SDK long tap or pan");
+      for (const [x, y, timestamp, bar] of [
+        [100, 20, 1000, bars[0]],
+        [200, 450, 2000, bars[1]]
+      ]) {
+        f.input().move(f.event(x, y), false);
+        assert.equal(f.render().timestamp, mode === "candle" ? timestamp : null);
+        assert.equal(f.input().owns(1), true);
+        assert.equal(f.selected.at(-1), bar);
+        assert.deepEqual(f.crosshairs.at(-1), { timestamp, value: 500 - y });
+        assert.equal(f.published.at(-1), timestamp);
+      }
+      f.input().up(f.event(300, 160), false);
+      f.flushFrames();
+      assert.equal(f.input().active(), false);
+      assert.equal(f.input().timestamp, mode === "candle" ? 3000 : null);
+      assert.equal(f.selected.at(-1), bars[2]);
+      assert.equal(f.activations(), 1, "entering bar columns does not require another hold");
+      f.input().leave();
+      assert.equal(f.render().timestamp, mode === "candle" ? 3000 : null);
+      f.input().clear();
+      assert.equal(f.inspections.at(-1), null);
+      assert.equal(f.crosshairs.at(-1).timestamp, null);
+    });
+  }
+
+  test(`held bar can return to future space and reenter another column: hold=${onHold}`, (t) => {
+    const f = fixture("candle", onHold);
+    t.after(() => f.dispose());
+    f.down();
+    f.advance(480);
+    f.input().move(f.event(400, 450), false);
+    assert.equal(f.render().timestamp, null);
+    assert.equal(f.selected.at(-1), null);
+    assert.equal(f.published.at(-1), null);
+    assert.deepEqual(f.inspections.at(-1), { x: 400, y: 450 });
+    assert.equal(f.input().owns(1), true);
+    f.input().move(f.event(200, 20), false);
+    assert.equal(f.render().timestamp, 2000, "touch card follows bar column above its prices");
+    assert.equal(f.selected.at(-1), bars[1]);
+    assert.equal(f.input().owns(1), true);
+  });
+
+  test(`future release unpins and relinquishes old touch Y before mouse hover: hold=${onHold}`, (t) => {
+    const f = fixture("candle", onHold);
+    t.after(() => f.dispose());
+    f.down(f.event(400, 20));
+    f.advance(480);
+    f.input().up(f.event(400, 40), false);
+    f.flushFrames();
+    assert.equal(f.input().active(), false);
+    assert.equal(f.input().timestamp, null);
+    assert.equal(f.inspections.at(-1), null);
+    assert.equal(f.crosshairs.at(-1).timestamp, null);
+    assert.equal(f.selected.at(-1), null);
+    assert.equal(f.published.at(-1), null);
+    const before = [f.crosshairs.length, f.inspections.length, f.published.length];
+    f.input().move(f.event(100, 395, { pointerType: "mouse", buttons: 0 }), false);
+    f.advance(onHold ? 480 : 0);
+    assert.equal(f.input().timestamp, 1000, "future release leaves no invisible model pin");
+    assert.deepEqual(
+      [f.crosshairs.length, f.inspections.length, f.published.length],
+      before,
+      "ordinary mouse hover never repaints old touch coordinates"
+    );
+  });
+
+  test(`short future taps do not pin a market card: hold=${onHold}`, (t) => {
+    const f = fixture("candle", onHold);
+    t.after(() => f.dispose());
+    f.down(f.event(400, 20));
+    f.advance(100);
+    f.input().up(f.event(400, 20), false);
+    assert.equal(f.render().timestamp, null);
+    assert.equal(f.activations(), 0);
+    assert.equal(f.inspections.length, 0);
+    assert.equal(f.crosshairs.length, 0);
+    f.input().move(f.event(100, 395, { pointerType: "mouse", buttons: 0 }), false);
+    f.advance(onHold ? 480 : 0);
+    assert.equal(f.input().timestamp, 1000);
+  });
+}
+
+for (const quote of [null, { timestamp: NaN, value: 100 }, { timestamp: 4000, value: Infinity }]) {
+  test(`invalid future quote never arms a touch hold: ${JSON.stringify(quote)}`, (t) => {
+    const f = fixture();
+    t.after(() => f.dispose());
+    f.controller.chart.pixelToPoint = () => quote;
+    f.down(f.event(400, 20));
+    f.advance(480);
+    assert.equal(f.input().active(), false);
+    assert.equal(f.input().touchPress(), false);
+    assert.equal(f.activations(), 0);
+  });
+}
+
+for (const ending of ["pan", "pinch", "blur", "lostcapture"]) {
+  test(`future hold preserves ${ending} cancellation and native handoff`, (t) => {
+    const f = fixture();
+    t.after(() => f.dispose());
+    f.down(f.event(400, 20));
+    f.native("touchstart", [f.touch(1, 400, 20)]);
+    if (ending === "pan") {
+      f.input().move(f.event(380, 30), false);
+      f.native("touchmove", [f.touch(1, 380, 30)]);
+      assert.deepEqual(
+        f.sdk.map((event) => event.type),
+        ["touchstart", "touchmove"]
+      );
+      assert.equal(f.sdk[0].touches[0].clientX, 400);
+    } else {
+      f.advance(480);
+      if (ending === "pinch") {
+        f.input().track(f.event(200, 20, { pointerId: 2, isPrimary: false }));
+        f.native("touchstart", [f.touch(1, 400, 20), f.touch(2, 200, 20)]);
+        assert.deepEqual(
+          f.sdk.map((event) => event.touches.length),
+          [1, 2]
+        );
+      } else if (ending === "blur") f.blur();
+      else f.input().cancel(f.event(400, 20));
+      assert.equal(f.inspections.at(-1), null);
+      assert.equal(f.crosshairs.at(-1).timestamp, null);
+    }
+    f.advance(1000);
+    assert.equal(f.input().active(), false);
+    assert.equal(f.input().timestamp, null);
+    assert.equal(f.activations(), ending === "pan" ? 0 : 1);
+  });
+}
