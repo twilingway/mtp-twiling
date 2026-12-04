@@ -4,6 +4,7 @@ import { chooseChartView, isChartCamera, parseChartViewKey } from "../charts/vie
 import { all, get, put, transaction } from "./storage-db.js";
 import { loadView, saveView } from "./storage-v2.js";
 import { physicalOwner, prepareProfileV2 } from "./storage-v2-migration.js";
+import { CameraWriteFence } from "./camera-write-fence.js";
 
 interface SharedView {
   symbol: string;
@@ -11,7 +12,8 @@ interface SharedView {
   camera: ChartCamera;
 }
 const memory = new Map<string, SharedView & { owner: string; key?: string; view?: ChartView }>();
-const writes = new Map<string, Promise<void>>();
+const fence = new CameraWriteFence();
+const writes = fence.writes;
 function scope(owner: string, source: { engine: string }): string {
   return `chart-camera:${physicalOwner(owner)}:${source.engine}`;
 }
@@ -28,14 +30,25 @@ export async function saveChartView(owner: string, key: string, view: ChartView)
     ...(view.camera ? { camera: { ...view.camera } } : {}),
     ...(view.anchor ? { anchor: { ...view.anchor } } : {})
   };
-  if (shared) memory.set(id, { ...shared, owner, key, view: snapshot });
   const write = shared
-    ? (writes.get(id) ?? Promise.resolve())
-        .catch(() => {})
-        .then(() => put("preferences", { id, owner: physicalOwner(owner), value: shared }))
+    ? fence.enqueue(
+        id,
+        () => put("preferences", { id, owner: physicalOwner(owner), value: shared }),
+        () => {
+          if (shared) memory.set(id, { ...shared, owner, key, view: snapshot });
+        }
+      )
     : undefined;
-  if (write) writes.set(id, write);
-  await Promise.all([saveView(owner, key, snapshot), ...(write ? [write] : [])]);
+  await Promise.all([
+    fence.run(id, () => saveView(owner, key, snapshot)),
+    ...(write ? [write] : [])
+  ]);
+}
+export function recoverPrimaryCamera(owner: string, key: string, action: () => Promise<void>) {
+  const source = parseChartViewKey(key);
+  if (!source) throw new Error("Некорректная камера.");
+  const id = scope(owner, source);
+  return fence.recover(id, action, () => memory.delete(id));
 }
 /** Keep the legacy depth key; a later import transaction wins in IDB transaction order. */
 export async function copyDepthChartView(
@@ -44,11 +57,15 @@ export async function copyDepthChartView(
   view: ChartView,
   valid: () => boolean
 ): Promise<boolean> {
-  if (!parseChartViewKey(key) || owner === "guest" || !valid()) return false;
+  const source = parseChartViewKey(key);
+  if (!source || owner === "guest" || !valid()) return false;
+  const id = scope(owner, source),
+    generation = fence.generation(id);
+  if (!fence.available(id)) return false;
   await prepareProfileV2(owner, valid);
   let written = false;
   await transaction(["preferences"], (tx) => {
-    if (!valid()) return;
+    if (!valid() || !fence.available(id) || generation !== fence.generation(id)) return;
     tx.objectStore("preferences").put({
       id: `view:${physicalOwner(owner)}:${key}`,
       owner: physicalOwner(owner),
@@ -62,13 +79,17 @@ export async function copyDepthChartView(
 export async function loadChartView(owner: string, key: string): Promise<ChartView | undefined> {
   const source = parseChartViewKey(key);
   if (!source) return undefined;
-  const id = scope(owner, source),
+  const id = scope(owner, source);
+  const recovery = fence.ready(id);
+  if (recovery) await recovery;
+  const generation = fence.generation(id),
     [saved, current, legacy] = await Promise.all([
       loadView(owner, key),
       get("preferences", id),
       get("preferences", `${id}:${source.timeframe}`)
     ]),
     record = current ?? legacy;
+  if (generation !== fence.generation(id)) return loadChartView(owner, key);
   let shared = memory.get(id);
   if (!shared && record && typeof record === "object" && "value" in record) {
     const value: unknown = record.value;

@@ -208,20 +208,32 @@ test("no additional real bars or zero padding skips all edge commands", () => {
 function workerHarness(options = {}) {
   const messages = [],
     canvases = [],
-    allocations = [];
+    allocations = [],
+    bitmaps = [],
+    postAttempts = [];
   const { context, commands } = recorder(options);
   class Canvas {
     constructor(width, height) {
       this.w = width;
       this.h = height;
+      this.commandStart = commands.length;
       canvases.push(this);
     }
+    get width() {
+      return this.w;
+    }
     set width(value) {
+      if (options.failRelease && this.transferred && value === 0) throw new Error("release failed");
       this.w = value;
+      this.commandStart = commands.length;
       this.check();
+    }
+    get height() {
+      return this.h;
     }
     set height(value) {
       this.h = value;
+      this.commandStart = commands.length;
       this.check();
     }
     check() {
@@ -232,16 +244,30 @@ function workerHarness(options = {}) {
       return context;
     }
     transferToImageBitmap() {
-      return {
+      const bitmap = {
+        width: this.w,
+        height: this.h,
+        snapshot: commands.slice(this.commandStart).map((command) => [...command]),
         closed: 0,
         close() {
           this.closed++;
         }
       };
+      bitmaps.push(bitmap);
+      this.transferred = true;
+      // Transfer detaches the painted image and replaces it with a same-size blank.
+      this.commandStart = commands.length;
+      this.check();
+      return bitmap;
     }
   }
   const scope = {
     postMessage(message) {
+      postAttempts.push({
+        type: message.type,
+        surfaces: canvases.map((canvas) => [canvas.width, canvas.height])
+      });
+      if (message.type === "result" && options.failPost) throw new Error("post failed");
       messages.push(message);
     },
     onmessage: null
@@ -263,8 +289,73 @@ function workerHarness(options = {}) {
   );
   const send = (data) => scope.onmessage({ data });
   send({ type: "hello", protocol: MTP_WORKER_PROTOCOL, build: "unit" });
-  return { send, messages, canvases, allocations, commands };
+  return {
+    send,
+    messages,
+    canvases,
+    allocations,
+    commands,
+    bitmaps,
+    postAttempts,
+    allocatedArea: () => canvases.reduce((sum, canvas) => sum + canvas.width * canvas.height, 0)
+  };
 }
+
+test("exported images retain their pixels while the reusable Worker canvas holds no idle area", () => {
+  const worker = workerHarness();
+  const first = fixture({ width: 1531, height: 2601 });
+  worker.send({ type: "render", id: 1, key: "first", ...first });
+  assert.equal(worker.messages.at(-1).type, "result");
+  assert.deepEqual(worker.postAttempts.at(-1).surfaces, [[0, 0]]);
+  assert.equal(worker.allocatedArea(), 0);
+  const firstBitmap = worker.messages.at(-1).bitmap;
+  assert.deepEqual([firstBitmap.width, firstBitmap.height], [1531, 2601]);
+  assert.ok(firstBitmap.snapshot.some(([command]) => command === "stroke"));
+  const firstSnapshot = JSON.stringify(firstBitmap.snapshot);
+
+  const second = fixture({ width: 4096, height: 1024 });
+  worker.send({ type: "render", id: 2, key: "second", ...second });
+  const secondBitmap = worker.messages.at(-1).bitmap;
+  assert.equal(worker.canvases.length, 1, "reuse the same canvas for differently sized jobs");
+  assert.deepEqual(worker.postAttempts.at(-1).surfaces, [[0, 0]]);
+  assert.equal(worker.allocatedArea(), 0);
+  assert.deepEqual([secondBitmap.width, secondBitmap.height], [4096, 1024]);
+  assert.notEqual(secondBitmap, firstBitmap);
+  assert.notEqual(secondBitmap.snapshot, firstBitmap.snapshot);
+  assert.deepEqual([firstBitmap.width, firstBitmap.height], [1531, 2601]);
+  assert.equal(JSON.stringify(firstBitmap.snapshot), firstSnapshot);
+  assert.equal(firstBitmap.closed, 0);
+  assert.equal(secondBitmap.closed, 0);
+});
+
+test("failed result transfer closes the exported bitmap exactly once with no idle canvas area", () => {
+  const worker = workerHarness({ failPost: true });
+  worker.send({ type: "render", id: 1, key: "key", ...fixture() });
+  assert.equal(worker.messages.at(-1).type, "failure");
+  assert.match(worker.messages.at(-1).reason, /post failed/);
+  assert.equal(
+    worker.messages.some(({ type }) => type === "result"),
+    false
+  );
+  assert.deepEqual(worker.postAttempts.find(({ type }) => type === "result").surfaces, [[0, 0]]);
+  assert.equal(worker.allocatedArea(), 0);
+  assert.equal(worker.bitmaps.length, 1);
+  assert.deepEqual([worker.bitmaps[0].width, worker.bitmaps[0].height], [2400, 1200]);
+  assert.equal(worker.bitmaps[0].closed, 1);
+});
+
+test("unexpected canvas release failure closes the detached image before the Worker failure", () => {
+  const worker = workerHarness({ failRelease: true });
+  worker.send({ type: "render", id: 1, key: "key", ...fixture() });
+  assert.equal(worker.messages.at(-1).type, "failure");
+  assert.match(worker.messages.at(-1).reason, /release failed/);
+  assert.equal(
+    worker.messages.some(({ type }) => type === "result"),
+    false
+  );
+  assert.equal(worker.bitmaps.length, 1);
+  assert.equal(worker.bitmaps[0].closed, 1);
+});
 
 test("protocol 2 Worker paints core first, then strips, on one bounded backing", () => {
   const worker = workerHarness();

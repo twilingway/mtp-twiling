@@ -2086,8 +2086,8 @@ test("worker entry verifies build, reuses bounded backing, paints/transfers and 
   ]) {
     send({ ...render, frame: { ...render.frame, width, height } });
     assert.equal(outbound.at(-1).message.type, "result");
-    assert.equal(surfaces[0].width, width);
-    assert.equal(surfaces[0].height, height);
+    assert.equal(surfaces[0].width, 0);
+    assert.equal(surfaces[0].height, 0);
   }
   assert.equal(surfaces.length, 1);
   assert.ok(allocations.some(([width, height]) => width === 1024 && height === 4096));

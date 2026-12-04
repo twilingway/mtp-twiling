@@ -58,7 +58,7 @@ function events() {
     listeners
   };
 }
-export function nativeFixture(engine, initial = [], configuration = {}) {
+export function nativeFixture(engine, initial = [], configuration = {}, configureNative) {
   const frames = new Map(),
     observers = [],
     registry = new Map(),
@@ -580,16 +580,17 @@ export function nativeFixture(engine, initial = [], configuration = {}) {
     onTechnicalPaneMetrics: (metrics) => metricEvents.push(plain(metrics)),
     ...configuration
   };
+  configureNative?.({ native, container, allSeries, queueFrame: globals.requestAnimationFrame });
   const adapter =
     engine === "lightweight"
       ? load("charts/lightweight.ts").makeLightweight(options)
       : load("charts/kline.ts").makeKline(options);
+  function frame() {
+    const batch = [...frames];
+    for (const [id, callback] of batch) if (frames.delete(id)) callback();
+  }
   function ready() {
-    for (let round = 0; frames.size && round < 20; round++) {
-      const batch = [...frames.values()];
-      frames.clear();
-      for (const callback of batch) callback();
-    }
+    for (let round = 0; frames.size && round < 20; round++) frame();
     assert.equal(frames.size, 0);
   }
   return {
@@ -610,6 +611,7 @@ export function nativeFixture(engine, initial = [], configuration = {}) {
     calls,
     precisionWrites,
     ready,
+    frame,
     queueFrame: globals.requestAnimationFrame,
     primaryWrites: () => primaryWrites,
     creations: () => creations,

@@ -20,6 +20,11 @@ export function lightweightLoadedFit(
   let minimum = normalMinimum;
   let fitting = false;
   let fitFrame: number | null = null;
+  const dispose = () => {
+    if (fitFrame !== null) cancelAnimationFrame(fitFrame);
+    fitFrame = null;
+    fitting = false;
+  };
   const updateMinimum = () => {
     const width = scale.width();
     const bars = count();
@@ -29,37 +34,36 @@ export function lightweightLoadedFit(
       scale.applyOptions({ minBarSpacing: next });
     }
   };
-  scale.subscribeSizeChange(() => {
+  const refresh = () => {
     updateMinimum();
     const bars = count();
-    if (fitting && bars && scale.width() > 0)
-      scale.setVisibleLogicalRange({ from: 0, to: bars - 1 });
-  });
+    if (!fitting || !bars || scale.width() <= 0) return;
+    if (fitFrame !== null) cancelAnimationFrame(fitFrame);
+    scale.setVisibleLogicalRange({ from: 0, to: bars - 1 });
+    // Each data/size change may queue a new SDK commit followed by a price-axis reflow.
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = null;
+        fitting = false;
+      });
+    });
+  };
+  scale.subscribeSizeChange(refresh);
   scale.subscribeVisibleLogicalRangeChange((range) => {
     if (!fitting && range && range.from < 80) nearStart();
     nativeChanged();
   });
-  const dispose = () => {
-    if (fitFrame !== null) cancelAnimationFrame(fitFrame);
-    fitFrame = null;
-    fitting = false;
-  };
   return {
     updateMinimum,
+    refresh,
+    pending: () => fitting,
+    cancel: dispose,
     fit() {
       const bars = count();
       if (!bars || scale.width() <= 0) return;
       dispose();
       fitting = true;
-      updateMinimum();
-      scale.setVisibleLogicalRange({ from: 0, to: bars - 1 });
-      // The SDK commits its public range on RAF and may then reflow the price-axis width.
-      fitFrame = requestAnimationFrame(() => {
-        fitFrame = requestAnimationFrame(() => {
-          fitFrame = null;
-          fitting = false;
-        });
-      });
+      refresh();
     },
     dispose
   };

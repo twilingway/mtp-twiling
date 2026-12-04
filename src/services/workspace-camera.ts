@@ -2,6 +2,7 @@ import { isChartView, isTimeframe } from "../model/backup-format.js";
 import { isInstrumentSymbol } from "../model/instrument-symbol.js";
 import type { ChartCamera, ChartView } from "../model/types.js";
 import { chooseChartView, isChartCamera, parseChartViewKey } from "../charts/view-camera.js";
+import { CameraWriteFence } from "./camera-write-fence.js";
 
 interface SharedView {
   symbol: string;
@@ -11,7 +12,7 @@ interface SharedView {
   view?: ChartView;
 }
 const memory = new Map<string, SharedView>();
-const writes = new Map<string, Promise<void>>();
+const fence = new CameraWriteFence();
 
 function sharedCameraId(owner: string, slot: number, engine: string): string {
   return `workspace-camera-shared:${JSON.stringify([owner, slot, engine])}`;
@@ -37,14 +38,22 @@ function readSharedView(record: unknown): SharedView | undefined {
   return undefined;
 }
 
-export async function loadWorkspaceView(owner: string, slot: number, key: string) {
+export async function loadWorkspaceView(
+  owner: string,
+  slot: number,
+  key: string
+): Promise<ChartView | undefined> {
   const { get } = await import("./storage-db.js");
   const source = parseChartViewKey(key),
-    id = source && sharedCameraId(owner, slot, source.engine),
+    id = source && sharedCameraId(owner, slot, source.engine);
+  const recovery = id ? fence.ready(id) : undefined;
+  if (recovery) await recovery;
+  const generation = id ? fence.generation(id) : 0,
     [record, sharedRecord] = await Promise.all([
       get("preferences", workspaceCameraId(owner, slot, key)),
       id ? get("preferences", id) : undefined
     ]);
+  if (id && generation !== fence.generation(id)) return loadWorkspaceView(owner, slot, key);
   const view = record && typeof record === "object" && "value" in record ? record.value : null;
   const saved = isChartView(view) ? view : undefined;
   if (!source || !id) return saved;
@@ -57,6 +66,7 @@ export async function loadWorkspaceView(owner: string, slot: number, key: string
   if (!shared) {
     const legacyId = `workspace-camera-shared:${JSON.stringify([owner, slot, source.symbol, source.engine])}`;
     const legacy = readSharedView(await get("preferences", legacyId));
+    if (generation !== fence.generation(id)) return loadWorkspaceView(owner, slot, key);
     // A symbol-specific fallback must not become the slot-wide camera.
     shared = memory.get(id) ?? (legacy?.symbol === source.symbol ? legacy : undefined);
   }
@@ -85,7 +95,6 @@ export async function saveWorkspaceView(
     ...(value.camera ? { camera: { ...value.camera } } : {}),
     ...(value.anchor ? { anchor: { ...value.anchor } } : {})
   };
-  if (id && shared) memory.set(id, { ...shared, key, view: snapshot });
   const store = async () => {
     const { put } = await import("./storage-db.js");
     await Promise.all([
@@ -93,7 +102,20 @@ export async function saveWorkspaceView(
       ...(id && shared ? [put("preferences", { id, owner, value: shared })] : [])
     ]);
   };
-  const write = id ? (writes.get(id) ?? Promise.resolve()).catch(() => {}).then(store) : store();
-  if (id) writes.set(id, write);
-  await write;
+  if (id)
+    await fence.enqueue(id, store, () => {
+      if (shared) memory.set(id, { ...shared, key, view: snapshot });
+    });
+  else await store();
+}
+export function recoverAuxiliaryCamera(
+  owner: string,
+  slot: number,
+  key: string,
+  action: () => Promise<void>
+) {
+  const source = parseChartViewKey(key);
+  if (!source) throw new Error("Некорректная камера.");
+  const id = sharedCameraId(owner, slot, source.engine);
+  return fence.recover(id, action, () => memory.delete(id));
 }
