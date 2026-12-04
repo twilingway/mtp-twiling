@@ -12,7 +12,7 @@
 
 ## 3. Проверка и выпуск
 
-- [ ] 3.1 Независимое ревью, pnpm check, pnpm spec:validate и физический smoke кандидата.
+- [x] 3.1 Независимое ревью, pnpm check, pnpm spec:validate и физический smoke кандидата.
 
 ## Workflow follow-up
 
