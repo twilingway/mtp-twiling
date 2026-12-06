@@ -7,6 +7,7 @@ export const GUEST_TARGET = "profile-v2:public";
 export const GUEST_DECISION = "guest-public-adoption:v1";
 export const GUEST_STORES = ["preferences", "drawings", "images", "history", "coverage"] as const;
 export interface GuestRecords {
+  portableVersion?: unknown;
   layout: unknown;
   watchlist: unknown;
   market: unknown;
@@ -32,7 +33,7 @@ export function requestValue<T>(request: IDBRequest<T>): Promise<T> {
 export async function readRawPublicPortableRecords(): Promise<[unknown[], unknown[], unknown[]]> {
   const tx = db.transaction(["preferences", "drawings", "images"], "readonly"),
     pref = tx.objectStore("preferences");
-  const [layout, watchlist, market, views, drawings, images] = await Promise.all([
+  const [layout, watchlist, market, views, drawings, images, portableVersion] = await Promise.all([
     requestValue<unknown>(pref.get("layout:public")),
     requestValue<unknown>(pref.get("watchlist:public")),
     requestValue<unknown>(pref.get("market:public")),
@@ -40,10 +41,11 @@ export async function readRawPublicPortableRecords(): Promise<[unknown[], unknow
     requestValue<unknown[]>(tx.objectStore("drawings").getAll(prefix("public:"))),
     requestValue<unknown[]>(
       tx.objectStore("images").index("ownerSymbol").getAll(imagesRange("public"))
-    )
+    ),
+    requestValue<unknown>(pref.get("portable-schema:public"))
   ]);
   return [
-    [layout, watchlist, market, ...views].filter((value) => value !== undefined),
+    [layout, watchlist, market, portableVersion, ...views].filter((value) => value !== undefined),
     drawings,
     images
   ];
@@ -66,7 +68,8 @@ export async function readGuestRecords(
     blocks,
     coverage,
     historyKeys,
-    coverageKeys
+    coverageKeys,
+    portableVersion
   ] = await Promise.all([
     requestValue<unknown>(pref.get("layout:guest")),
     requestValue<unknown>(pref.get("watchlist:guest")),
@@ -84,10 +87,12 @@ export async function readGuestRecords(
       ? requestValue<unknown[]>(tx.objectStore("coverage").getAll(prefix("guest:")))
       : Promise.resolve([]),
     requestValue(tx.objectStore("history").getAllKeys(prefix("guest:"))),
-    requestValue(tx.objectStore("coverage").getAllKeys(prefix("guest:")))
+    requestValue(tx.objectStore("coverage").getAllKeys(prefix("guest:"))),
+    requestValue<unknown>(pref.get("portable-schema:guest"))
   ]);
   return {
     layout,
+    portableVersion,
     watchlist,
     market,
     views,

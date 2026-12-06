@@ -1,6 +1,7 @@
 import { get, all, transaction } from "./storage-db.js";
 import { object, normaliseRows, imageAsset, normalizeLocalProfileSelection } from "./types.js";
 import { validateBackup, isDrawing, isChartView } from "../model/backup-format.js";
+import { withPortableBackupVersion } from "../model/backup-version.js";
 import {
   isBankIdentity,
   isReservedProviderId,
@@ -54,16 +55,23 @@ async function migrate(owner: string, valid: () => boolean, signal?: AbortSignal
     const raw = object(item);
     if (raw?.owner !== owner || typeof raw.id !== "string") continue;
     if (raw.id === `layout:${owner}`) {
-      const layout = validateBackup({
-        application: "personal-terminal",
-        schemaVersion: 1,
-        drawings: [],
-        images: [],
-        layout: normalizeLocalProfileSelection(raw.value)
-      }).layout;
+      const layout = validateBackup(
+        withPortableBackupVersion({
+          application: "personal-terminal",
+          schemaVersion: 1,
+          drawings: [],
+          images: [],
+          layout: normalizeLocalProfileSelection(raw.value)
+        })
+      ).layout;
       writes.push({
         store: "preferences",
         value: { id: `layout:${target}`, owner: target, value: layout }
+      });
+    } else if (raw.id === `portable-schema:${owner}` && raw.value === 3) {
+      writes.push({
+        store: "preferences",
+        value: { id: `portable-schema:${target}`, owner: target, value: 3 }
       });
     } else if (raw.id === `watchlist:${owner}` || raw.id === `market:${owner}`) {
       const market = raw.id.startsWith("market:");

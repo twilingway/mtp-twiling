@@ -4,12 +4,17 @@ import type {
 } from "../../model/technical-indicators/types.js";
 import { TechnicalPlotStyleSelect } from "./TechnicalPlotStyleSelect.js";
 
+/** An undefined color is an editor command to delete the optional saved override. */
+export type TechnicalOutputStylePatch = Omit<Partial<OutputStyle>, "priceLineColor"> & {
+  priceLineColor?: string | undefined;
+};
+
 interface OutputStyleProps {
   definition: TechnicalIndicatorDefinition;
   english: boolean;
   styleOutputs: readonly { id: string; title: string; color: string }[];
   displayStyle: (id: string) => OutputStyle;
-  style: (id: string, patch: Partial<OutputStyle>) => void;
+  style: (id: string, patch: TechnicalOutputStylePatch) => void;
   disabled?: boolean;
 }
 
@@ -122,16 +127,39 @@ export function renderTechnicalOutputStyles({
           />
           <output>{Math.round((value.opacity ?? 1) * 100)}%</output>
         </label>
-        {definition.id === "atr" && (
-          <label className="technical-flag">
-            <span>{text("Линия цены", "Price line")}</span>
-            <input
-              type="checkbox"
-              checked={value.priceLine ?? false}
-              onChange={(event) => style(output.id, { priceLine: event.target.checked })}
-            />
-          </label>
-        )}
+        {(definition.id === "atr" ||
+          value.priceLine !== undefined ||
+          value.priceLineColor !== undefined) &&
+          !background &&
+          !cross && (
+            <div className="technical-price-line-settings">
+              <label className="technical-flag">
+                <span>{text("Линия цены", "Price line")}</span>
+                <input
+                  type="checkbox"
+                  checked={value.priceLine ?? false}
+                  onChange={(event) => style(output.id, { priceLine: event.target.checked })}
+                />
+              </label>
+              <label className="technical-setting-row">
+                <span>{text("Цвет линии цены", "Price line color")}</span>
+                <input
+                  type="color"
+                  aria-label={`${output.title}: ${text("Цвет линии цены", "Price line color")}`}
+                  value={value.priceLineColor ?? value.color}
+                  onChange={(event) => style(output.id, { priceLineColor: event.target.value })}
+                />
+              </label>
+              <button
+                type="button"
+                className="technical-price-line-reset"
+                disabled={value.priceLineColor === undefined}
+                onClick={() => style(output.id, { priceLineColor: undefined })}
+              >
+                {text("Как у индикатора", "Match indicator")}
+              </button>
+            </div>
+          )}
         <svg
           className="technical-output-preview"
           width="100%"

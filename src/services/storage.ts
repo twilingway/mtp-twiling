@@ -1,8 +1,10 @@
 import { decodeCandles } from "../model/history-codec.js";
 import { assertImportCurrent, type BackupImportOptions } from "../model/backup-import.js";
 import { replacePortableRecords } from "./storage-portable.js";
+import { createStoredBackup, validateBackupPart as validatePart } from "./storage-backup.js";
+import { isTechnicalIndicatorInstanceList } from "../model/technical-indicators/instances.js";
 import * as receipts from "./restore-recovery-journal.js";
-import { db, get, all, put, transaction, flush } from "./storage-db.js";
+import { db, get, all, put, transaction } from "./storage-db.js";
 export { flush } from "./storage-db.js";
 export {
   loadCoverage,
@@ -23,36 +25,29 @@ import type {
   ProfilePreferences
 } from "../model/types.js";
 import {
-  historyRecord,
   imageAsset,
   list,
   normalizeLocalProfileSelection,
   normaliseCatalog,
   normaliseMarket,
   normaliseRows,
-  object,
-  text
+  object
 } from "./types.js";
 import type { MarketCache } from "./types.js";
 
-function validatePart(part: Record<string, unknown>) {
-  return validateBackup({
-    application: "personal-terminal",
-    schemaVersion: 2,
-    drawings: [],
-    images: [],
-    ...part
-  });
-}
 export async function loadPreferences(owner = "guest"): Promise<ProfilePreferences> {
   const record = object(await get("preferences", `layout:${owner}`));
   return validatePart({ layout: normalizeLocalProfileSelection(record?.value ?? {}) }).layout ?? {};
 }
 export function savePreferences(owner: string, value: ProfilePreferences): Promise<void> {
+  const layout = normalizeLocalProfileSelection(value);
+  const indicators = object(layout)?.technicalIndicators;
+  if (indicators !== undefined && !isTechnicalIndicatorInstanceList(indicators))
+    throw new Error("Некорректные технические индикаторы.");
   return put("preferences", {
     id: `layout:${owner}`,
     owner,
-    value: normalizeLocalProfileSelection(value)
+    value: layout
   });
 }
 export async function loadDrawings(owner: string, symbol: string): Promise<Drawing[]> {
@@ -67,6 +62,7 @@ export function saveDrawings(
   symbol: string,
   items: readonly Drawing[]
 ): Promise<void> {
+  if (!items.every(isDrawing)) throw new Error("Некорректная разметка.");
   return put("drawings", { id: `${owner}:${symbol}`, owner, symbol, items, updatedAt: Date.now() });
 }
 export function saveImage(image: ImageAsset): Promise<void> {
@@ -78,6 +74,7 @@ export async function saveAnnotationDocument(
   drawings: readonly Drawing[],
   images: readonly ImageAsset[]
 ): Promise<void> {
+  if (!drawings.every(isDrawing)) throw new Error("Некорректная разметка.");
   if (images.some((image) => image.owner !== owner || image.symbol !== symbol))
     throw new Error("Изображение принадлежит другому профилю или инструменту.");
   const previous = await loadImages(owner, symbol);
@@ -269,66 +266,12 @@ export async function createBackup(
   owner: string,
   { includeHistory = false }: { includeHistory?: boolean } = {}
 ): Promise<Backup> {
-  await flush();
-  const drawingRecords = (await all("drawings"))
-    .map(object)
-    .filter((record) => record?.owner === owner);
-  const drawings = drawingRecords.map((record) => ({
-    symbol: text(record?.symbol) ?? "",
-    items: record?.items
-  }));
-  const validDrawings = validatePart({ drawings }).drawings;
-  const images = [];
-  for (const value of await all("images")) {
-    const image = imageAsset(value);
-    if (image?.owner === owner)
-      images.push({
-        id: image.syncId ?? image.id,
-        symbol: image.symbol,
-        name: image.name,
-        type: image.blob.type,
-        point: image.point,
-        width: image.width,
-        ...(image.lock !== undefined ? { lock: image.lock } : {}),
-        ...(image.globalLockExempt !== undefined
-          ? { globalLockExempt: image.globalLockExempt }
-          : {}),
-        ...(image.visible !== undefined ? { visible: image.visible } : {}),
-        ...(image.zOrder !== undefined ? { zOrder: image.zOrder } : {}),
-        data: toBase64(await image.blob.arrayBuffer())
-      });
-  }
-  const views = (await all("preferences"))
-    .map(object)
-    .filter((record) => record?.owner === owner && typeof record.viewKey === "string")
-    .map((record) => ({ key: record?.viewKey, value: record?.value }));
-  const validViews = validatePart({ views }).views ?? [];
-  const history = includeHistory
-    ? (await all("history")).flatMap((value) => {
-        const block = historyRecord(value);
-        return block?.owner === owner
-          ? [
-              {
-                uid: block.uid,
-                timeframe: block.timeframe,
-                day: block.day,
-                data: toBase64(block.data)
-              }
-            ]
-          : [];
-      })
-    : [];
-  return {
-    application: "personal-terminal" as const,
-    schemaVersion: 2 as const,
-    exportedAt: new Date().toISOString(),
-    layout: await loadPreferences(owner),
-    watchlist: (await loadWatchlist(owner)) ?? [],
-    drawings: validDrawings,
-    images,
-    views: validViews,
-    history
-  };
+  return createStoredBackup(
+    owner,
+    () => loadPreferences(owner),
+    () => loadWatchlist(owner),
+    { includeHistory }
+  );
 }
 export async function importBackup(
   owner: string,
@@ -405,6 +348,8 @@ export async function importBackup(
     (tx) => {
       assertImportCurrent(options.valid, signal);
       const write = () => {
+        if (data.schemaVersion === 3)
+          tx.objectStore("preferences").put({ id: `portable-schema:${owner}`, owner, value: 3 });
         tx.objectStore("preferences").put(receipts.nativeImportRecoveryRecord(owner, recovery));
         tx.objectStore("preferences").put({
           id: `layout:${owner}`,

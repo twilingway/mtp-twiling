@@ -169,7 +169,7 @@ test("exact public IDs and existing English/Russian search aliases expose the re
   };
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
+    assert.equal(entries.length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(entries.filter((item) => item.available).length, EXPECTED_TECHNICAL_COUNT);
     for (const [publicId, id] of Object.entries(publicIds)) {
       assert.equal(catalog.technicalDefinitionForCatalog(publicId), id);

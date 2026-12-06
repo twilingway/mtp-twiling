@@ -3,6 +3,7 @@ import type { IndicatorCrosshairValue } from "./indicator-crosshair-values.js";
 import type { TechnicalIndicatorInstance } from "./technical-indicators/types.js";
 import type { TechnicalPanePreference } from "./technical-indicator-layout.js";
 import { getTechnicalIndicatorDefinition } from "./technical-indicators/definitions.js";
+import { scalarMtpPeriods } from "./technical-indicators/scalar-mtp.js";
 import { technicalIndicatorVisibleOnInterval } from "./technical-indicators/display.js";
 import { technicalIndicatorGroups } from "./technical-indicator-layout.js";
 import { indicatorLegendKeys, indicatorShown } from "./indicator-legend.js";
@@ -119,13 +120,29 @@ export function dataWindowIndicatorGroups(
     for (const instance of pane.instances) {
       const definition = getTechnicalIndicatorDefinition(instance.definitionId);
       if (definition?.status !== "computed") continue;
+      const input = instance.input;
+      const activeOutputs =
+        instance.definitionId === "mtp"
+          ? new Set(scalarMtpPeriods(instance.params.preset).map((period) => `sma-${period}`))
+          : null;
+      const source = input && instances.find((item) => item.id === input.instanceId);
+      const sourceDefinition = source && getTechnicalIndicatorDefinition(source.definitionId);
+      const sourceTitle = input
+        ? `${sourceDefinition?.status === "computed" ? sourceDefinition.shortTitle : "?"} [${input.instanceId.slice(0, 8)}] · ${input.outputId}`
+        : "";
       const hidden = globallyHidden || !technicalIndicatorVisibleOnInterval(instance, timeframe),
         params =
           instance.definitionId === "atr"
             ? { length: instance.params.length, smoothing: instance.params.smoothing ?? "RMA" }
             : instance.params,
-        inputs = Object.values(params)
-          .filter((value) => typeof value === "number" || typeof value === "string")
+        inputs = [
+          sourceTitle,
+          ...Object.entries(params)
+            .filter(([key]) => !input || key !== "source")
+            .map(([, value]) => value)
+            .filter((value) => typeof value === "number" || typeof value === "string")
+        ]
+          .filter((value) => value !== "")
           .join(", "),
         policy =
           definition.presentation?.precisionPolicy ??
@@ -142,14 +159,16 @@ export function dataWindowIndicatorGroups(
           (policy === "native-price" ? priceDigits : policy === "legacy-fixed-6" ? 6 : 2),
         outputs: hidden
           ? []
-          : definition.outputs.map((item) =>
-              output(
-                instance.id,
-                item.id,
-                item.title,
-                instance.styles?.[item.id]?.color ?? item.color
+          : definition.outputs
+              .filter((item) => !activeOutputs || activeOutputs.has(item.id))
+              .map((item) =>
+                output(
+                  instance.id,
+                  item.id,
+                  item.title,
+                  instance.styles?.[item.id]?.color ?? item.color
+                )
               )
-            )
       });
     }
   return groups;

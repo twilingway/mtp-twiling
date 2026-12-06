@@ -27,10 +27,33 @@ function assertGeometry(f, keys) {
     assert.ok(Math.abs(metric.top - rendered.top) < 0.001);
     assert.ok(Math.abs(metric.height - rendered.height) < 0.001);
   }
-  assert.ok(
-    Math.abs(f.paints.at(-1).height - metrics[0].height) < 0.001,
-    "foreground canvas repaints at settled price height"
+  const front = f.paints.filter((paint) => paint.layer === "front").slice(-metrics.length);
+  assert.deepEqual(
+    front.map((paint) => paint.key),
+    metrics.map((metric) => metric.key),
+    "the final foreground frame repaints every current pane"
   );
+  for (const [index, paint] of front.entries()) {
+    const metric = metrics[index],
+      paneId = metric.key === "price" ? "candle_pane" : `technical:${metric.key.slice(5)}`;
+    assert.ok(Math.abs(paint.width - metric.width) < 0.001);
+    assert.ok(Math.abs(paint.height - metric.height) < 0.001);
+    assert.ok(Math.abs(paint.bounds.top - metric.top) < 0.001);
+    assert.ok(Math.abs(paint.bounds.height - metric.height) < 0.001);
+    const [native] = f.native.convertToPixel(
+      [{ dataIndex: 0, value: 149 }],
+      { paneId, absolute: false }
+    );
+    const projected = paint.project({ timestamp: bars[0].timestamp, value: 149 });
+    assert.ok(Math.abs(projected.x - paint.bounds.left - native.x) < 0.001);
+    assert.ok(Math.abs(projected.y - metric.top - native.y) < 0.001);
+  }
+  const foreground = f.foreground(),
+    height = Math.max(...metrics.map((metric) => metric.top + metric.height)),
+    width = Math.max(...front.map((paint) => paint.bounds.left + paint.width));
+  assert.equal(foreground.width, Math.round(width), "foreground surface covers the full plot width");
+  assert.equal(foreground.height, Math.round(height), "foreground surface covers all settled panes");
+  assert.ok(Math.abs(parseFloat(foreground.style.height) - height) < 0.001);
   assert.equal(f.changes.length, 0, "native restore must not persist preferences");
   assert.ok(f.coherence.every(Boolean), "metrics must not mix new bounds and stale DOM paint");
 }
@@ -98,13 +121,18 @@ test("obsolete pane completion cannot report removed geometry after a newer conf
   await f.settle();
   f.adapter.updateTechnicalIndicators([create(f, "old")], []);
   f.adapter.updateTechnicalIndicators([create(f, "current")], []);
-  const firstMetric = f.metricEvents.length;
+  const firstMetric = f.metricEvents.length,
+    firstPaint = f.paints.length;
   await f.settle();
   assertGeometry(f, ["current"]);
   assert.ok(
     f.metricEvents
       .slice(firstMetric)
       .every((metrics) => metrics.every((item) => item.key !== "pane:old"))
+  );
+  assert.ok(
+    f.paints.slice(firstPaint).every((paint) => paint.key !== "pane:old"),
+    "obsolete completion cannot repaint a removed pane"
   );
   f.adapter.destroy();
 });

@@ -117,6 +117,8 @@ export interface DrawingPoint {
   timestamp: number;
   value: number;
 }
+export type DrawingBinding =
+  { kind: "indicator"; instanceId: string; outputId: string } | { kind: "legacy-volume" };
 export interface PixelPoint {
   x: number;
   y: number;
@@ -250,6 +252,7 @@ export type DrawingVisibility = Partial<
 >;
 export interface DrawingBase {
   id: string;
+  binding?: DrawingBinding;
   settings?: DrawingSettings;
   title?: string;
   visible?: boolean;
@@ -474,7 +477,7 @@ export type BackupMarketRow = Pick<MarketRow, "symbol" | "name"> & {
 } & Partial<Omit<MarketRow, "symbol" | "name" | "uid">>;
 export interface Backup {
   application: "personal-terminal";
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   requiredProviders?: ["okx"];
   exportedAt?: string;
   layout?: ProfilePreferences;

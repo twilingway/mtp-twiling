@@ -12,6 +12,7 @@ import { createPortableFixture } from "./helpers/portable-database.mjs";
 
 const load = sourceModules(),
   model = load("model/watchlist-sections.js"),
+  { createTechnicalIndicatorInstance } = load("model/technical-indicators/instances.js"),
   { isProfilePreferences, validateBackup } = load("model/backup-format.js"),
   { sanitizeDriveBackup, prepareDriveBackup, restoreDriveBackup } = load(
     "services/drive/backup.js"
@@ -178,7 +179,7 @@ test("actual controller serializes rapid insert/collapse/rename/move writes with
     await gate.promise;
   };
   const before = f.controller.getSnapshot(),
-    indicators = [{ id: "keep-exact-TA-reference" }];
+    indicators = [createTechnicalIndicatorInstance("rsi", "keep-exact-TA-reference")];
   f.controller.update({ preferences: { ...before.preferences, technicalIndicators: indicators } });
   const one = f.persist(f.controller, {
     kind: "insert",

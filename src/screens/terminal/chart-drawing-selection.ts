@@ -4,8 +4,16 @@ import {
   selectDrawingsInBox,
   type SelectionBox
 } from "../../model/drawing-selection.js";
-import type { ChartAdapter } from "../../charts/adapter.js";
+import type { ChartAdapter, DrawingSpace } from "../../charts/adapter.js";
 import type { DrawingGeometryOptions } from "../../model/drawing-model.js";
+import { drawingToolSupportsBinding } from "../../model/drawing-binding-policy.js";
+import {
+  currentDrawingSpace,
+  drawingSpaceAt,
+  localDrawingPixel,
+  localDrawingChart,
+  resolveDrawingSpace
+} from "./drawing-space.js";
 
 interface SelectionEvent {
   pointerId: number;
@@ -40,6 +48,7 @@ interface SelectionGesture {
   chart: ChartAdapter;
   scope: string;
   start: PixelPoint;
+  space: DrawingSpace;
 }
 
 const controls =
@@ -63,7 +72,17 @@ export function createDrawingSelection(bridge: SelectionBridge) {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
   const valid = (active: SelectionGesture) =>
-    bridge.enabled() && bridge.chart() === active.chart && bridge.scope() === active.scope;
+    bridge.enabled() &&
+    bridge.chart() === active.chart &&
+    bridge.scope() === active.scope &&
+    Boolean(currentDrawingSpace(active.chart, active.space));
+  const selectionBox = (active: SelectionGesture, end: PixelPoint) =>
+    normalizeSelectionBox(
+      localDrawingPixel(active.space, active.start),
+      localDrawingPixel(active.space, end),
+      active.space.bounds.width,
+      active.space.bounds.height
+    );
   const release = () => {
     const active = gesture;
     gesture = null;
@@ -81,19 +100,29 @@ export function createDrawingSelection(bridge: SelectionBridge) {
     if (!active) return false;
     stop(event);
     if (active.pointer !== event.pointerId) return true;
-    const size = active.chart.plotSize(),
-      end = point(event, active.element);
-    const box = normalizeSelectionBox(active.start, end, size.width, size.height);
+    const end = point(event, active.element);
+    const box = selectionBox(active, end);
     const ids =
       valid(active) && box && Math.hypot(end.x - active.start.x, end.y - active.start.y) >= 3
-        ? selectDrawingsInBox(
-            bridge.drawings(),
-            box,
-            (p) => active.chart.pointToPixel(p),
-            size.width,
-            size.height,
-            bridge.geometryOptions?.()
-          )
+        ? bridge.drawings().flatMap((drawing) => {
+            if (!drawingToolSupportsBinding(drawing.name, drawing.binding)) return [];
+            const space = resolveDrawingSpace(active.chart, drawing.binding);
+            if (!space || space.key !== active.space.key) return [];
+            const local = localDrawingChart(active.chart, space);
+            const options = bridge.geometryOptions?.();
+            return selectDrawingsInBox(
+              [drawing],
+              box,
+              (p) => local.pointToPixel(p),
+              space.bounds.width,
+              space.bounds.height,
+              space.binding
+                ? options?.measureText
+                  ? { measureText: options.measureText }
+                  : {}
+                : options
+            );
+          })
         : null;
     release();
     if (ids) bridge.select(ids);
@@ -120,19 +149,18 @@ export function createDrawingSelection(bridge: SelectionBridge) {
       const element = event.currentTarget as HTMLDivElement | null;
       if (!element) return false;
       const start = point(event, element),
-        size = chart.plotSize();
+        space = drawingSpaceAt(chart, start),
+        size = space?.bounds;
       if (
+        !space ||
+        !size ||
         ![start.x, start.y, size.width, size.height].every(Number.isFinite) ||
         size.width <= 0 ||
         size.height <= 0 ||
-        start.x < 0 ||
-        start.y < 0 ||
-        start.x >= size.width ||
-        start.y >= size.height ||
         bridge.hit(start)
       )
         return false;
-      gesture = { pointer: event.pointerId, element, chart, scope: bridge.scope(), start };
+      gesture = { pointer: event.pointerId, element, chart, scope: bridge.scope(), start, space };
       consumedPointer = event.pointerId;
       bridge.closeMenu();
       try {
@@ -151,12 +179,18 @@ export function createDrawingSelection(bridge: SelectionBridge) {
         release();
         return true;
       }
-      const size = active.chart.plotSize(),
-        end = point(event, active.element);
-      bridge.show(
+      const end = point(event, active.element);
+      const box =
         Math.hypot(end.x - active.start.x, end.y - active.start.y) >= 3
-          ? normalizeSelectionBox(active.start, end, size.width, size.height)
-          : null
+          ? selectionBox(active, end)
+          : null;
+      bridge.show(
+        box && {
+          left: box.left + active.space.bounds.left,
+          right: box.right + active.space.bounds.left,
+          top: box.top + active.space.bounds.top,
+          bottom: box.bottom + active.space.bounds.top
+        }
       );
       return true;
     },

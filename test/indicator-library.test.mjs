@@ -518,7 +518,12 @@ test("terminal library exposes the searchable catalog and creates real TA instan
     dialog.props.entries.slice(0, 4).map((entry) => entry.id),
     ["mtpAll", "mtp160", "mtp440", "mtp640"]
   );
-  assert.equal(dialog.props.entries.length, 131);
+  assert.equal(dialog.props.entries.length, 132);
+  assert.ok(
+    dialog.props.entries.some(
+      (entry) => entry.id === "MTP;Independent" && entry.category === "scripts" && entry.available
+    )
+  );
   assert.equal(
     dialog.props.entries.filter((entry) => entry.available).length,
     EXPECTED_LIBRARY_COUNT
@@ -531,7 +536,10 @@ test("terminal library exposes the searchable catalog and creates real TA instan
       .filterIndicatorLibrary(dialog.props.entries, "all", "ATR")
       .some((entry) => entry.id === "STD;Average_True_Range" && entry.available)
   );
-  assert.equal(model.filterIndicatorLibrary(dialog.props.entries, "scripts", "ATR").length, 0);
+  assert.deepEqual(
+    model.filterIndicatorLibrary(dialog.props.entries, "scripts", "ATR").map((entry) => entry.id),
+    ["MTP;Independent"]
+  );
   dialog.props.onAdd("STD;SMA");
   await new Promise(setImmediate);
   assert.equal(f.controller.getSnapshot().preferences.indicators.ma, false);

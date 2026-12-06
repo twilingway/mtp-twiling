@@ -1,4 +1,5 @@
 import { sanitizeDriveBackup } from "./drive/backup.js";
+import { withPortableBackupVersion } from "../model/backup-version.js";
 import { imageAsset, historyRecord, object, isTimeframe } from "./types.js";
 import { decodeCandles } from "../model/history-codec.js";
 import { isChartView, isDrawing, toBase64 } from "../model/backup-format.js";
@@ -43,27 +44,36 @@ export function projectGuest(records: GuestRecords): GuestProjection {
     if (!image) throw invalid();
     return image;
   });
-  const backup = sanitizeDriveBackup({
-    application: "personal-terminal",
-    schemaVersion: 2,
-    ...(layout !== undefined ? { layout } : {}),
-    watchlist,
-    drawings,
-    views,
-    images: images.map((image) => ({
-      id: image.syncId ?? image.id,
-      symbol: image.symbol,
-      name: image.name,
-      type: image.blob.type,
-      point: image.point,
-      width: image.width,
-      data: "",
-      ...(image.lock !== undefined ? { lock: image.lock } : {}),
-      ...(image.globalLockExempt !== undefined ? { globalLockExempt: image.globalLockExempt } : {}),
-      ...(image.visible !== undefined ? { visible: image.visible } : {}),
-      ...(image.zOrder !== undefined ? { zOrder: image.zOrder } : {})
-    }))
-  });
+  const backup = sanitizeDriveBackup(
+    withPortableBackupVersion({
+      application: "personal-terminal",
+      schemaVersion:
+        records.portableVersion === undefined
+          ? 2
+          : own(records.portableVersion).value === 3
+            ? 3
+            : 2,
+      ...(layout !== undefined ? { layout } : {}),
+      watchlist,
+      drawings,
+      views,
+      images: images.map((image) => ({
+        id: image.syncId ?? image.id,
+        symbol: image.symbol,
+        name: image.name,
+        type: image.blob.type,
+        point: image.point,
+        width: image.width,
+        data: "",
+        ...(image.lock !== undefined ? { lock: image.lock } : {}),
+        ...(image.globalLockExempt !== undefined
+          ? { globalLockExempt: image.globalLockExempt }
+          : {}),
+        ...(image.visible !== undefined ? { visible: image.visible } : {}),
+        ...(image.zOrder !== undefined ? { zOrder: image.zOrder } : {})
+      }))
+    })
+  );
   const history = records.history.map((value) => {
     own(value);
     const record = historyRecord(value);

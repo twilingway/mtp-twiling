@@ -5,6 +5,7 @@ import type { Locale } from "./preferences.js";
 type Labels = readonly [ru: string, en: string];
 
 const parameters: Readonly<Record<string, Labels>> = {
+  preset: ["Диапазон MTP", "MTP range"],
   adxSmoothing: ["Сглаживание ADX", "ADX smoothing"],
   anchor: ["Период привязки", "Anchor period"],
   atrLength: ["Период ATR", "ATR length"],
@@ -189,6 +190,10 @@ const bandField = /^band(Multiplier)?([1-3])$/;
 const levelField = /^level(\d+)$/;
 
 const choices: Readonly<Record<string, Labels>> = {
+  mtp160: ["MTP160 (4–160)", "MTP160 (4–160)"],
+  mtp440: ["MTP440 (164–440)", "MTP440 (164–440)"],
+  mtp640: ["MTP640 (446–640)", "MTP640 (446–640)"],
+  mtpAll: ["Все MTP (4–640)", "All MTP (4–640)"],
   "Average True Range": ["Средний истинный диапазон", "Average True Range"],
   Both: ["В обе стороны", "Both"],
   Left: ["Влево", "Left"],

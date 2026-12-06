@@ -1,5 +1,6 @@
 import test from "node:test";
 import {
+  EXPECTED_COMPUTED_IDS,
   EXPECTED_LIBRARY_COUNT,
   EXPECTED_TECHNICAL_COUNT
 } from "./technical-registry-expectation.mjs";
@@ -42,14 +43,33 @@ test("actual local library exposes the reviewed technical set plus4 scripts, whi
       const entries = reader(
         "screens/terminal/TerminalIndicatorLibrary.js"
       ).TerminalIndicatorLibrary().props.entries;
+      const { technicalDefinitionForCatalog } = reader("model/technical-indicators/catalog.js");
       assert.equal(entries.filter((e) => e.available).length, blocked ? 0 : EXPECTED_LIBRARY_COUNT);
       if (!blocked) {
         assert.equal(
-          entries.filter((e) => e.available && e.category === "technicals").length,
+          entries.filter(
+            (entry) =>
+              entry.available &&
+              (technicalDefinitionForCatalog(entry.id) || entry.id === "Volume@tv-basicstudies")
+          ).length,
           EXPECTED_TECHNICAL_COUNT
         );
-        assert.equal(entries.filter((e) => e.available && e.category === "scripts").length, 4);
-      }
+        assert.deepEqual(
+          entries
+            .filter((entry) => entry.available)
+            .map((entry) => technicalDefinitionForCatalog(entry.id))
+            .filter(Boolean)
+            .sort(),
+          [...EXPECTED_COMPUTED_IDS].sort()
+        );
+        assert.deepEqual(
+          entries
+            .filter((entry) => entry.available && entry.category === "scripts")
+            .map((entry) => entry.id)
+            .sort(),
+          ["MTP;Independent", "mtpAll", "mtp160", "mtp440", "mtp640"].sort()
+        );
+      } else assert.ok(entries.every((entry) => !entry.available && entry.reason));
     }
 });
 test("actual RU/EN settings expose all and only builtin inputs, LSMA local2, CE two exit outputs; styles remain v1 on parameter edit", async () => {

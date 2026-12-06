@@ -1,4 +1,15 @@
 export const drawingMessages = {
+  " · Шкала недоступна": " · Scale unavailable",
+  "Индикатор или его выход недоступен в этом окне. Рисунок сохранён.":
+    "The indicator or its output is unavailable in this window. The drawing is preserved.",
+  "Основная цена": "Main price",
+  "Выберите шкалу рисунка": "Choose drawing scale",
+  "Шкала рисунка": "Drawing scale",
+  "Экземпляр и выход индикатора": "Indicator instance and output",
+  "Изменить шкалу рисунка": "Change drawing scale",
+  "Сбросить выбор": "Reset selection",
+  "Инструмент требует ценовых свечей OHLCV и недоступен на шкале индикатора.":
+    "This tool requires OHLCV price candles and is unavailable on an indicator scale.",
   "Скрыть избранные инструменты": "Hide favorite drawing tools",
   "Переместить панель": "Move toolbar",
   "Выбранный объект": "Selected object",

@@ -30,6 +30,14 @@ export function notifyChartValues(controller: TerminalController): void {
   observerFor(controller).notify();
 }
 
+/** Derived readers can publish only meaningful changes instead of every calculation revision. */
+export function subscribeChartValues(
+  controller: TerminalController,
+  listener: () => void
+): () => void {
+  return observerFor(controller).subscribe(listener);
+}
+
 export function useChartValuesRevision(controller: TerminalController): number {
   const observer = observerFor(controller);
   return useSyncExternalStore(observer.subscribe, observer.getSnapshot, observer.getSnapshot);

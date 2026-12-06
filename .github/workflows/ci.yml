@@ -15,7 +15,8 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Sequential test files keep peak memory bounded on developer machines and CI.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

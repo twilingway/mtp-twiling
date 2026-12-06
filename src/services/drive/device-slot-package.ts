@@ -143,7 +143,7 @@ async function portablePayload(
     backup.images.some((image, index) => image.data !== "" || image.type !== mimeTypes[index])
   )
     throw invalid();
-  if (backup.schemaVersion === 2) delete backup.exportedAt;
+  if (backup.schemaVersion >= 2) delete backup.exportedAt;
   return { text, canonical: canonicalJson(backup) };
 }
 

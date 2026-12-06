@@ -40,7 +40,8 @@ function assertCaptured(context: YandexApplyContext): void {
 }
 async function checkedBackup(context: YandexApplyContext, remote: YandexRemote): Promise<Backup> {
   const backup = await context.decode(remote);
-  if (backup.schemaVersion !== 2) throw new YandexError("unsupported-format");
+  if (backup.schemaVersion !== 2 && backup.schemaVersion !== 3)
+    throw new YandexError("unsupported-format");
   if ((await driveBackupDigest(backup)) !== remote.revision.digest)
     throw new YandexError("remote-invalid");
   await context.beforeEffect?.();

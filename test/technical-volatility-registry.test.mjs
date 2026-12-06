@@ -130,7 +130,7 @@ test("reviewed immutable definitions preserve the original21 ordering and all le
 test("exact eight public IDs retain reviewed availability with no aliases treated as implementations", () => {
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
+    assert.equal(entries.length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(entries.filter((entry) => entry.available).length, EXPECTED_TECHNICAL_COUNT);
     for (const [publicId, id] of Object.entries(publicIds)) {
       assert.equal(catalog.technicalDefinitionForCatalog(publicId), id);

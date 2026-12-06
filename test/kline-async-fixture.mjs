@@ -26,11 +26,32 @@ export function klineAsyncFixture() {
     coherence = [],
     mutations = [],
     pending = [];
-  const f = nativeFixture("kline", [], {
-    paint(_ctx, width, height) {
-      paints.push({ width, height });
+  let foreground;
+  const f = nativeFixture(
+    "kline",
+    [],
+    {
+      paint(_ctx, width, height, project, layer, space) {
+        paints.push({
+          width,
+          height,
+          project,
+          layer,
+          key: space?.key,
+          binding: space?.binding,
+          bounds: space ? { ...space.bounds } : undefined
+        });
+      }
+    },
+    ({ container }) => {
+      const parent = container.parentElement,
+        append = parent.append;
+      parent.append = (element) => {
+        if (element.className === "foreground-canvas") foreground = element;
+        append.call(parent, element);
+      };
     }
-  });
+  );
   f.ready();
   const native = f.native,
     original = { ...native },
@@ -189,6 +210,7 @@ export function klineAsyncFixture() {
   return {
     ...f,
     paints,
+    foreground: () => foreground,
     coherence,
     mutations,
     pending,

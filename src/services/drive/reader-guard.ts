@@ -38,6 +38,13 @@ function assertReadableDrawings(value: object): void {
       const name = ownData(item, "name");
       if (typeof name === "string" && !Object.hasOwn(TOOL_NAMES, name))
         throw unsupportedDriveFormat();
+      const binding = ownData(item, "binding");
+      exact(
+        binding,
+        isRecord(binding) && ownData(binding, "kind") === "legacy-volume"
+          ? ["kind"]
+          : ["kind", "instanceId", "outputId"]
+      );
     }
   }
 }
@@ -51,7 +58,7 @@ export function assertReadableDrivePayload(value: unknown): Backup {
     !validNativeChartTypeField(value.layout.chartSettings)
   )
     throw unsupportedDriveFormat();
-  if (typeof value.schemaVersion === "number" && ![1, 2].includes(value.schemaVersion))
+  if (typeof value.schemaVersion === "number" && ![1, 2, 3].includes(value.schemaVersion))
     throw unsupportedDriveFormat();
   const indicators = isRecord(value.layout) ? value.layout.technicalIndicators : undefined;
   if (Array.isArray(indicators))
@@ -64,6 +71,7 @@ export function assertReadableDrivePayload(value: unknown): Backup {
         "id",
         "definitionId",
         "params",
+        "input",
         "pane",
         "visible",
         "order",
@@ -92,6 +100,7 @@ export function assertReadableDrivePayload(value: unknown): Backup {
         instance.pane,
         isRecord(instance.pane) && instance.pane.kind === "overlay" ? ["kind"] : ["kind", "id"]
       );
+      exact(instance.input, ["kind", "instanceId", "outputId"]);
       if (isRecord(instance.styles))
         for (const style of Object.values(instance.styles))
           exact(style, [
@@ -101,7 +110,8 @@ export function assertReadableDrivePayload(value: unknown): Backup {
             "opacity",
             "lineStyle",
             "plotStyle",
-            "priceLine"
+            "priceLine",
+            "priceLineColor"
           ]);
       exact(instance.display, [
         "precision",

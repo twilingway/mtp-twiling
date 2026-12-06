@@ -11,6 +11,8 @@ import type { ChartAdapter, DrawingAxisLabels as AxisLabels } from "../../charts
 import { intlLocale } from "../../i18n/preferences.js";
 import { drawingPriceLabelStyle } from "../../model/last-price-style.js";
 import { drawingMarketContext } from "./drawing-market-context.js";
+import { resolveDrawingSpace, localDrawingChart } from "./drawing-space.js";
+import type { DrawingDraft } from "../../model/types.js";
 import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 
 export function DrawingAxisLabels({ drawingProjection }: { drawingProjection: EventTarget }) {
@@ -33,34 +35,57 @@ export function DrawingAxisLabels({ drawingProjection }: { drawingProjection: Ev
   const labels = useMemo(
     () =>
       (chart: ChartAdapter | null): AxisLabels => {
-        const number = new Intl.NumberFormat(locale, {
-          minimumFractionDigits: digits,
-          maximumFractionDigits: digits
-        });
         const date = chartDateFormat(timeframe, state.preferences);
-        const projection = chart
-          ? {
-              ...chart.plotSize(),
-              project: (point: Parameters<ChartAdapter["pointToPixel"]>[0]) =>
-                chart.pointToPixel(point),
-              inverse: (x: number, y: number) => chart.pixelToPoint(x, y, { continuousTime: true }),
-              market: drawingMarketContext(controller),
-              measureText: annotationMeasureText
-            }
-          : undefined;
+        const projectionFor = (drawing: DrawingDraft) => {
+          const space = chart && resolveDrawingSpace(chart, drawing.binding);
+          if (!chart || !space) return null;
+          const local = localDrawingChart(chart, space);
+          return {
+            ...local.plotSize(),
+            project: (point: Parameters<ChartAdapter["pointToPixel"]>[0]) =>
+              local.pointToPixel(point),
+            inverse: (x: number, y: number) => local.pixelToPoint(x, y, { continuousTime: true }),
+            market: drawingMarketContext(controller, space),
+            measureText: annotationMeasureText
+          };
+        };
+        const items =
+          selected && !visible.some((drawing) => drawing.id === selected.id)
+            ? [...visible, selected]
+            : visible;
         return {
-          prices: drawingPriceTargets(visible, selected, projection).map((target) => {
-            const style = drawingPriceLabelStyle(chartSettings, target.color);
-            return {
-              ...target,
-              text: number.format(target.point.value),
-              color: style.color,
-              fill: style.fill,
-              textColor: style.text
-            };
+          prices: items.flatMap((drawing) => {
+            const projection = projectionFor(drawing);
+            if (!projection) return [];
+            const space = chart && resolveDrawingSpace(chart, drawing.binding);
+            const precision = drawing.binding ? (space?.precision ?? digits) : digits;
+            const number = new Intl.NumberFormat(locale, {
+              minimumFractionDigits: Math.max(0, Math.min(20, precision)),
+              maximumFractionDigits: Math.max(0, Math.min(20, precision))
+            });
+            return drawingPriceTargets(
+              [drawing],
+              selected?.id === drawing.id ? selected : undefined,
+              projection
+            ).map((target) => {
+              const style = drawingPriceLabelStyle(chartSettings, target.color);
+              return {
+                ...target,
+                ...(drawing.binding ? { binding: drawing.binding } : {}),
+                text: number.format(target.point.value),
+                color: style.color,
+                fill: style.fill,
+                textColor: style.text
+              };
+            });
           }),
           times: [
-            ...new Set(drawingAxisPoints(selected, projection).map(({ timestamp }) => timestamp))
+            ...new Set(
+              (selected && projectionFor(selected)
+                ? drawingAxisPoints(selected, projectionFor(selected)!)
+                : []
+              ).map(({ timestamp }) => timestamp)
+            )
           ].flatMap((timestamp) =>
             Number.isFinite(new Date(timestamp).getTime())
               ? [{ timestamp, text: date.format(timestamp) }]

@@ -3,8 +3,8 @@ import { list } from "./types.js";
 const STORES = ["preferences", "drawings", "images", "history", "coverage", "vault"] as const;
 type Store = (typeof STORES)[number];
 export const db = await new Promise<IDBDatabase>((resolve, reject) => {
-  // A v2 client filters out unknown OKX rows when it rewrites the watchlist.
-  const request = indexedDB.open("twiling-personal-terminal", 3);
+  // Earlier clients cannot preserve pane-bound drawings and indicator inputs.
+  const request = indexedDB.open("twiling-personal-terminal", 4);
   request.onupgradeneeded = () => {
     for (const name of STORES) {
       const store = request.result.objectStoreNames.contains(name)

@@ -1,6 +1,7 @@
 import { isDrawing, isRecord } from "./backup-format.js";
 import { annotationTableDimensions } from "./drawing-annotation.js";
 import { isInstrumentSymbol } from "./instrument-symbol.js";
+import { isDrawingBinding } from "./drawing-binding.js";
 import type { Drawing, DrawingPoint, ImageAsset, PixelPoint } from "./types.js";
 
 export interface EditingScope {
@@ -175,7 +176,8 @@ const drawingKeys = new Set([
   "visible",
   "lock",
   "layer",
-  "visibility"
+  "visibility",
+  "binding"
 ]);
 const settingKeys = new Set([
   "study",
@@ -215,6 +217,7 @@ const onlyKeys = (value: Record<string, unknown>, keys: Set<string>) =>
 function safeDrawing(value: unknown): value is Drawing {
   if (!isDrawing(value) || !onlyKeys(value as unknown as Record<string, unknown>, drawingKeys))
     return false;
+  if (value.binding !== undefined && !isDrawingBinding(value.binding)) return false;
   if (value.points.some((point) => !onlyKeys({ ...point }, new Set(["timestamp", "value"]))))
     return false;
   if (value.settings && !onlyKeys({ ...value.settings }, settingKeys)) return false;

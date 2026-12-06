@@ -15,6 +15,7 @@ import { trendPriceDefinitions } from "./trend-price-definitions.js";
 import { channelPriceDefinitions } from "./channel-average-definitions.js";
 import { keltnerDefinition } from "./keltner-definition.js";
 import { INTERVALS } from "../intervals/registry.js";
+import { mtpDefinition } from "./mtp-definition.js";
 
 const reference = (name: string) =>
   `https://www.tradingview.com/pine-script-reference/v6/#fun_ta.${name}`;
@@ -204,7 +205,8 @@ export const technicalIndicatorDefinitions: readonly TechnicalIndicatorDefinitio
   ...channelPriceDefinitions,
   keltnerDefinition,
   ...relativeRegisteredDefinitions,
-  ...catalogExpansionStudies.map(({ definition }) => definition)
+  ...catalogExpansionStudies.map(({ definition }) => definition),
+  mtpDefinition
 ]);
 
 export const unsupportedTechnicalIndicatorDefinitions: readonly UnsupportedIndicatorDefinition[] =

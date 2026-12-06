@@ -98,6 +98,7 @@ export function lightweightReferenceContext(chart: IChartApi, primary: () => Ser
     return output ? first(output.values, output.timestamps, false) : fallback;
   }
   return {
+    coordinateSeries: owner,
     update(next: readonly TechnicalRenderOutput[], owned: ReadonlyMap<string, Series>) {
       outputs = next;
       series = owned;

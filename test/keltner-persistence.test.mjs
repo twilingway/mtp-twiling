@@ -15,6 +15,7 @@ import {
   BASE_DRIVE_KEYS
 } from "./keltner-fixture.mjs";
 const { validateBackup, isProfilePreferences } = load("model/backup-format.js"),
+  { withPortableBackupVersion } = load("model/backup-version.js"),
   { sanitizeDriveBackup, prepareDriveBackup, restoreDriveBackup } = load(
     "services/drive/backup.js"
   );
@@ -125,7 +126,9 @@ test("Drive preserves exact parameter keys across the previous and expanded regi
   const restored = [];
   for (let i = 0; i < instances.length; i += 50) {
     const batch = instances.slice(i, i + 50);
-    const projected = sanitizeDriveBackup(backup(batch)).layout.technicalIndicators;
+    const projected = sanitizeDriveBackup(
+      withPortableBackupVersion(backup(batch))
+    ).layout.technicalIndicators;
     assert.deepEqual(projected, batch);
     restored.push(...projected);
   }

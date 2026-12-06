@@ -7,6 +7,7 @@ import {
   validateBackup
 } from "../../model/backup-format.js";
 import { withRequiredProviders } from "../../model/backup-export.js";
+import { isDrawingBinding } from "../../model/drawing-binding.js";
 import { isWatchlistFlags } from "../../model/watchlist-flags.js";
 import { validWatchlistSectionsField } from "../../model/watchlist-sections.js";
 import { isTechnicalIndicatorInstanceList } from "../../model/technical-indicators/instances.js";
@@ -125,8 +126,11 @@ const backupShape: Shape = {
       {
         ...scalars("schemaVersion id definitionId visible order"),
         params: technicalParams,
+        input: scalars("kind instanceId outputId"),
         pane: scalars("kind id"),
-        styles: { $: scalars("color width visible opacity lineStyle plotStyle priceLine") },
+        styles: {
+          $: scalars("color width visible opacity lineStyle plotStyle priceLine priceLineColor")
+        },
         display: scalars(
           "precision priceScaleLabels statusLineValues statusLineInputs crosshairValues"
         ),
@@ -159,6 +163,7 @@ const backupShape: Shape = {
       items: [
         {
           ...scalars("id name title visible lock globalLockExempt layer"),
+          binding: scalars("kind instanceId outputId"),
           points: [point],
           settings: drawingSettings,
           visibility
@@ -214,6 +219,20 @@ function project(value: unknown, shape: Shape): unknown {
 
 /** Deep allowlist; never serializes local owner, history, tokens or market quote fields. */
 export function sanitizeDriveBackup(value: unknown): Backup {
+  if (isRecord(value) && Array.isArray(value.drawings))
+    for (const document of value.drawings) {
+      if (!isRecord(document) || !Array.isArray(document.items)) continue;
+      for (const item of document.items) {
+        if (!isRecord(item)) continue;
+        const binding = Object.getOwnPropertyDescriptor(item, "binding");
+        if (
+          binding &&
+          (!("value" in binding) ||
+            (binding.value !== undefined && !isDrawingBinding(binding.value)))
+        )
+          throw new DriveError("remote-invalid", "Некорректная привязка рисунка.");
+      }
+    }
   if (isRecord(value) && isRecord(value.layout) && isRecord(value.layout.chartSettings)) {
     const colors = Object.getOwnPropertyDescriptor(value.layout.chartSettings, "barColors");
     if (
@@ -287,7 +306,7 @@ export async function prepareDriveBackup(input: unknown): Promise<PreparedBackup
   const images: PreparedBackup["images"] = [];
   const metadata = { ...backup, images: backup.images.map((image) => ({ ...image, data: "" })) };
   // The manifest dates v2 snapshots; the content hash must survive a failed manifest upload.
-  if (metadata.schemaVersion === 2) delete metadata.exportedAt;
+  if (metadata.schemaVersion >= 2) delete metadata.exportedAt;
   for (const [index, image] of backup.images.entries()) {
     let bytes: ArrayBuffer;
     try {

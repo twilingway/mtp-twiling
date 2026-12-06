@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as jsx from "react/jsx-runtime";
 import { readFileSync } from "node:fs";
 import {
+  EXPECTED_COMPUTED_IDS,
   EXPECTED_LIBRARY_COUNT,
   EXPECTED_TECHNICAL_COUNT
 } from "./technical-registry-expectation.mjs";
@@ -201,13 +202,30 @@ test("actual local library includes KC and the reviewed implementation set; bloc
       const entries = reader(
         "screens/terminal/TerminalIndicatorLibrary.js"
       ).TerminalIndicatorLibrary().props.entries;
+      const { technicalDefinitionForCatalog } = reader("model/technical-indicators/catalog.js");
+      const independentMtp = entries.find((entry) => entry.id === "MTP;Independent");
+      assert.equal(independentMtp.category, "scripts");
+      assert.equal(technicalDefinitionForCatalog(independentMtp.id), "mtp");
+      assert.equal(independentMtp.available, !importingBackup);
       assert.equal(
         entries.filter((e) => e.available).length,
         importingBackup ? 0 : EXPECTED_LIBRARY_COUNT
       );
       assert.equal(
-        entries.filter((e) => e.available && e.category === "technicals").length,
+        entries.filter(
+          (entry) =>
+            entry.available &&
+            (technicalDefinitionForCatalog(entry.id) || entry.id === "Volume@tv-basicstudies")
+        ).length,
         importingBackup ? 0 : EXPECTED_TECHNICAL_COUNT
+      );
+      assert.deepEqual(
+        entries
+          .filter((entry) => entry.available)
+          .map((entry) => technicalDefinitionForCatalog(entry.id))
+          .filter(Boolean)
+          .sort(),
+        importingBackup ? [] : [...EXPECTED_COMPUTED_IDS].sort()
       );
     }
 });

@@ -3,7 +3,7 @@ import { shallowEqual } from "../snapshot-selector.js";
 import { t } from "../../../i18n/messages.js";
 import { useState } from "react";
 import type { MouseEvent } from "react";
-import type { Drawing, ImageAsset, IndicatorKey } from "../../../model/types.js";
+import type { Drawing, DrawingBinding, ImageAsset, IndicatorKey } from "../../../model/types.js";
 import type { ContextTarget } from "../state.js";
 import { INDICATOR_NAMES, PERIOD_LABELS } from "../state.js";
 import { TOOL_NAMES } from "../../../model/drawing-model.js";
@@ -12,6 +12,23 @@ import { indicatorShown } from "../../../model/indicator-legend.js";
 import { useTerminal } from "../context.js";
 import { VisibilityIcon, LockIcon, DeleteIcon } from "../VisibilityIcon.js";
 import { TechnicalObjectTree } from "../TechnicalIndicatorPanels.js";
+import type { TerminalController } from "../controller.js";
+import { useDrawingBindingAvailability } from "../drawing-binding-availability.js";
+
+export function DrawingBindingStatus({
+  controller,
+  binding
+}: {
+  controller: TerminalController;
+  binding: DrawingBinding;
+}) {
+  const available = useDrawingBindingAvailability(controller, binding);
+  return available ? null : (
+    <small title={t("Индикатор или его выход недоступен в этом окне. Рисунок сохранён.")}>
+      {t(" · Шкала недоступна")}
+    </small>
+  );
+}
 
 export function ObjectTree({ onClose }: { onClose?: (() => void) | undefined } = {}) {
   const { controller, state } = useTerminal(selectObjectTreeState, shallowEqual);
@@ -68,10 +85,17 @@ export function ObjectTree({ onClose }: { onClose?: (() => void) | undefined } =
     ) : (
       <button
         data-select={item.id}
-        onClick={() => controller.focusObject(item.id)}
+        onClick={() =>
+          "blob" in item || !item.binding
+            ? controller.focusObject(item.id)
+            : controller.selectObject(item.id)
+        }
         onDoubleClick={() => beginRename(item)}
       >
         {"blob" in item ? item.name : item.title || t(TOOL_NAMES[item.name])}
+        {!("blob" in item) && item.binding && (
+          <DrawingBindingStatus controller={controller} binding={item.binding} />
+        )}
       </button>
     );
   const actions = (item: Drawing | ImageAsset) => {

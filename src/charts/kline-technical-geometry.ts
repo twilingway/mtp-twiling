@@ -17,6 +17,8 @@ import {
 import type { FillPoint } from "./technical-study-paint.js";
 import { drawTechnicalPlotStyle, plotStyleUsesZero } from "./technical-plot-style-paint.js";
 import { lastFinitePlotValue } from "../model/technical-indicators/last-finite-plot-value.js";
+import { drawTechnicalMtpBatch } from "./technical-mtp-batch.js";
+import type { TechnicalMtpBatch } from "./technical-mtp-batch.js";
 
 export const klineTechnicalIndex = Symbol("technical-data-index");
 export type KlineTechnicalRow = Record<string, number | undefined> & {
@@ -90,6 +92,7 @@ export interface KlineTechnicalContext {
   disposed: boolean;
   references?: readonly TechnicalRenderReference[];
   rangeAnchors?: ReturnType<typeof klineRangeAnchorFigures>;
+  mtpBatch?: TechnicalMtpBatch;
 }
 const referenceType = "mtp-ta-reference-level";
 let referenceRegistered = false;
@@ -294,18 +297,20 @@ function plot(params: Params, output: TechnicalRenderOutput): void {
 export function drawKlineTechnical(params: Params): boolean {
   const context = klineTechnicalContext(params.indicator);
   if (!context || context.disposed) return true;
-  const custom = context.outputs.some(
-    (output) =>
-      output.presentation?.precisionPolicy === "fixed-2" ||
-      output.presentation?.geometry.kind === "plot-style" ||
-      output.style.priceLine ||
-      output.presentation?.geometry.kind === "cross" ||
-      output.presentation?.geometry.kind === "range-bars" ||
-      output.presentation?.geometry.kind === "candles" ||
-      output.presentation?.geometry.kind === "marker" ||
-      (output.presentation?.geometry.kind === "line" &&
-        output.presentation.geometry.gaps === "break")
-  );
+  const custom =
+    !!context.mtpBatch ||
+    context.outputs.some(
+      (output) =>
+        output.presentation?.precisionPolicy === "fixed-2" ||
+        output.presentation?.geometry.kind === "plot-style" ||
+        output.style.priceLine ||
+        output.presentation?.geometry.kind === "cross" ||
+        output.presentation?.geometry.kind === "range-bars" ||
+        output.presentation?.geometry.kind === "candles" ||
+        output.presentation?.geometry.kind === "marker" ||
+        (output.presentation?.geometry.kind === "line" &&
+          output.presentation.geometry.gaps === "break")
+    );
   clipped(params, () => {
     levels(params, context.levels);
     for (const level of context.references ?? []) {
@@ -322,14 +327,30 @@ export function drawKlineTechnical(params: Params): boolean {
       params.ctx.lineTo(params.bounding.width, y);
       params.ctx.stroke();
     }
-    if (custom) for (const output of context.outputs) plot(params, output);
+    if (context.mtpBatch) {
+      const batch = context.mtpBatch,
+        [first, last] = bounds(params, batch.timestamps.length);
+      drawTechnicalMtpBatch(params.ctx, batch, {
+        first,
+        last,
+        x: (index) => params.xAxis.convertToPixel(index),
+        y: (value) => params.yAxis.convertToPixel(value),
+        barSpacing: params.barSpace.bar,
+        width: params.bounding.width
+      });
+    }
+    if (custom)
+      for (const output of context.outputs) if (!output.rasterBatchKey) plot(params, output);
     for (const output of context.outputs) {
-      if (!output.style.visible || !output.style.priceLine) continue;
+      if (output.rasterBatchKey || !output.style.visible || !output.style.priceLine) continue;
       const value = lastFinitePlotValue(output.values);
       if (value == null || !Number.isFinite(value)) continue;
       const y = params.yAxis.convertToPixel(value);
       if (!Number.isFinite(y)) continue;
-      params.ctx.strokeStyle = lineColor(output.style.color, output.style.opacity);
+      params.ctx.strokeStyle = lineColor(
+        output.style.priceLineColor ?? output.style.color,
+        output.style.opacity
+      );
       params.ctx.lineWidth = 1;
       params.ctx.setLineDash([4, 4]);
       params.ctx.beginPath();

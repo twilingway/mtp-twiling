@@ -138,7 +138,12 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
     lightweightMtp: () => ({ update() {}, destroy() {}, forceRender() {} })
   };
   const options = {
-    container: { clientWidth: 870, clientHeight: 528, parentElement: { append() {} } },
+    container: {
+      clientWidth: 870,
+      clientHeight: 528,
+      parentElement: { append() {} },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 870, height: 528 })
+    },
     row,
     timeframe: "1d",
     rangeDays: 365,
@@ -217,6 +222,8 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
             primitives.push(primitive);
           },
           priceToCoordinate: (value) => value,
+          coordinateToPrice: (coordinate) => coordinate,
+          getPane: () => ({ paneIndex: () => 0 }),
           priceScale: () => ({ applyOptions() {} })
         };
       }
@@ -241,7 +248,10 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
   } else {
     let axisSize = "auto";
     const chart = {
-      getDom: () => null,
+      getDom: (pane, position) =>
+        pane === "candle_pane" && position === "main"
+          ? { getBoundingClientRect: () => ({ left: 0, top: 0, ...size }) }
+          : null,
       setPaneOptions(options) {
         paneWrites++;
         assert.equal(options.id, "x_axis_pane");
@@ -313,7 +323,7 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
     };
     const ctx = {
       setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {},
-      setLineDash() {}, moveTo() {}, lineTo() {},
+      setLineDash() {}, moveTo() {}, lineTo() {}, translate() {}, rect() {}, clip() {},
       stroke() { lastPriceStrokes.push(this.strokeStyle); }
     };
     factory = sources(
@@ -493,6 +503,8 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
     restore() {},
     scale() {},
     beginPath() {},
+    rect() {},
+    clip() {},
     setLineDash() {},
     stroke() {},
     moveTo: (x, y) => starts.push({ x, y }),
@@ -507,8 +519,13 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
         bitmapSize: { width: 800, height: 500 }
       })
   };
-  const views = f.primitives[0].paneViews();
+  const calendarLayer = f.primitives.find((primitive) =>
+    primitive.paneViews?.().some((view) => view.zOrder() === "bottom")
+  );
+  assert.ok(calendarLayer, "main drawing/calendar primitive is attached");
+  const views = calendarLayer.paneViews();
   assert.equal(views[0].zOrder(), "bottom");
+  assert.equal(views[1].zOrder(), "top");
   views[0].renderer().draw(target);
   assert.equal(starts.length, 4);
   const future = f.adapter.pointToPixel({ timestamp: Date.UTC(2024, 3, 1), value: 11 });

@@ -1,4 +1,9 @@
 import { renderTechnicalOutputStyles } from "./TechnicalOutputStyles.js";
+import type { TechnicalOutputStylePatch } from "./TechnicalOutputStyles.js";
+import { renderTechnicalInputSelect } from "./TechnicalInputSelect.js";
+import { TechnicalMtpStyles } from "./TechnicalMtpStyles.js";
+import { acceptsIndicatorInput } from "../../model/technical-indicators/scalar-input.js";
+import { validateIndicatorGraph } from "../../model/technical-indicators/input-graph.js";
 import {
   renderTechnicalDisplaySettings,
   renderTechnicalVisibilitySettings
@@ -17,7 +22,10 @@ import { useMarketBreadth } from "./MarketBreadthContext.js";
 import { isMarketBreadthStudy } from "../../model/technical-indicators/catalog-expansion/market-breadth.js";
 import { Modal } from "./Modal.js";
 import { useIndicatorMenuAction } from "./useIndicatorMenuAction.js";
-import { updateTechnicalIndicator } from "./technical-indicator-actions.js";
+import {
+  addTechnicalIndicatorOnOutput,
+  updateTechnicalIndicator
+} from "./technical-indicator-actions.js";
 import {
   getTechnicalIndicatorDefinition,
   PRICE_SOURCES,
@@ -60,6 +68,7 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
     )
   );
   const [pane, setPane] = useState(technicalPaneKey(instance.pane));
+  const [input, setInput] = useState(instance.input);
   const [styles, setStyles] = useState<Record<string, OutputStyle> | undefined>(instance.styles);
   const [display, setDisplay] = useState(instance.display);
   const [visibility, setVisibility] = useState(instance.visibility);
@@ -69,6 +78,7 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
   const [error, setError] = useState("");
   const draft = {
     ...instance,
+    input,
     params: Object.fromEntries(
       definition.parameters.map((parameter) => [
         parameter.key,
@@ -141,8 +151,21 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
       : {}),
     ...stored?.[id]
   });
-  const style = (id: string, patch: Partial<OutputStyle>) =>
-    setStyles((previous) => ({ ...previous, [id]: { ...displayStyle(id, previous), ...patch } }));
+  const styleMany = (ids: readonly string[], patch: TechnicalOutputStylePatch) =>
+    setStyles((previous) => {
+      const next = { ...previous };
+      for (const id of ids) {
+        const { priceLineColor, ...fields } = patch;
+        const value = { ...displayStyle(id, previous), ...fields };
+        if ("priceLineColor" in patch) {
+          if (priceLineColor === undefined) delete value.priceLineColor;
+          else value.priceLineColor = priceLineColor;
+        }
+        next[id] = value;
+      }
+      return next;
+    });
+  const style = (id: string, patch: TechnicalOutputStylePatch) => styleMany([id], patch);
   return (
     <Modal
       id="technical-indicator-settings"
@@ -161,11 +184,27 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
             ...(visibility === undefined ? {} : { visibility }),
             ...(visibilityRanges === undefined ? {} : { visibilityRanges })
           };
+          if (input === undefined) delete (candidate as { input?: unknown }).input;
           if (!current || !isTechnicalIndicatorInstance(candidate)) {
             setError(
               text(
                 "Проверьте параметры. График или аккаунт мог измениться.",
                 "Check parameters. The chart or account may have changed."
+              )
+            );
+            return;
+          }
+          if (
+            !validateIndicatorGraph(
+              (state.preferences.technicalIndicators ?? []).map((item) =>
+                item.id === instance.id ? candidate : item
+              )
+            )
+          ) {
+            setError(
+              text(
+                "Источник несовместим или создаёт цикл. Выберите другой выход индикатора.",
+                "The source is incompatible or creates a cycle. Select another indicator output."
               )
             );
             return;
@@ -239,6 +278,18 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
                       setParameters({ ...parameters, [parameter.key]: event.target.checked })
                     }
                   />
+                ) : parameter.type === "source" && acceptsIndicatorInput(instance) ? (
+                  renderTechnicalInputSelect({
+                    instances: state.preferences.technicalIndicators ?? [],
+                    receiverId: instance.id,
+                    input,
+                    source: String(parameters[parameter.key]),
+                    english,
+                    onChange: (nextInput, source) => {
+                      setInput(nextInput);
+                      if (source) setParameters({ ...parameters, [parameter.key]: source });
+                    }
+                  })
                 ) : parameter.type === "source" || parameter.type === "choice" ? (
                   <select
                     value={String(parameters[parameter.key])}
@@ -305,6 +356,21 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
               </label>
             )}
           </fieldset>
+          {atr && tab === "inputs" && (
+            <button
+              type="button"
+              className="technical-add-on-output"
+              disabled={pending || !current}
+              onClick={() => {
+                void run(async () => {
+                  await addTechnicalIndicatorOnOutput(controller, "mtp", instance.id, "value");
+                  controller.setDialog(null);
+                });
+              }}
+            >
+              {text("Добавить MTP по выходу ATR", "Add MTP using ATR output")}
+            </button>
+          )}
           {breadthStudy && breadth && (
             <fieldset disabled={pending || !current}>
               <legend>{text("Рынок для сравнения", "Comparison market")}</legend>
@@ -349,14 +415,24 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
           )}
           <fieldset hidden={atr && tab !== "style"} disabled={pending || !current}>
             <legend>{text("Стиль", "Style")}</legend>
-            {renderTechnicalOutputStyles({
-              definition,
-              english,
-              styleOutputs,
-              displayStyle: (id) => displayStyle(id, styles),
-              style,
-              disabled: pending || !current
-            })}
+            {instance.definitionId === "mtp" ? (
+              <TechnicalMtpStyles
+                definition={definition}
+                preset={parameters.preset as typeof instance.params.preset}
+                english={english}
+                displayStyle={(id) => displayStyle(id, styles)}
+                styleMany={styleMany}
+              />
+            ) : (
+              renderTechnicalOutputStyles({
+                definition,
+                english,
+                styleOutputs,
+                displayStyle: (id) => displayStyle(id, styles),
+                style,
+                disabled: pending || !current
+              })
+            )}
             {renderTechnicalDisplaySettings({
               english,
               display,

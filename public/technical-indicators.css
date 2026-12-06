@@ -439,6 +439,25 @@
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
+.technical-price-line-settings {
+  margin: 8px 0;
+}
+.technical-price-line-reset,
+.technical-add-on-output {
+  min-height: 38px;
+  max-width: 100%;
+  white-space: normal;
+}
+.technical-add-on-output {
+  margin-bottom: 14px;
+}
+.technical-mtp-groups section {
+  min-width: 0;
+}
+.technical-mtp-groups section p {
+  color: var(--muted);
+  font-size: 12px;
+}
 .technical-settings footer button {
   min-height: 40px;
   min-width: 92px;

@@ -3,6 +3,8 @@ import type { Chart, IndicatorCreate, IndicatorFigureStylesCallbackData } from "
 import type { TechnicalRenderData, TechnicalRenderOutput } from "./technical-render-data.js";
 import type { PlotPrecisionPolicy } from "../model/technical-indicators/presentation-types.js";
 import { lineColor } from "../model/candle-palette.js";
+import { klineMtpEnvelopeFigures, klineNativeRows } from "./kline-native-rows.js";
+import { technicalMtpRange } from "./technical-mtp-batch.js";
 import {
   drawKlineTechnical,
   drawKlineTechnicalFills,
@@ -87,7 +89,9 @@ function family(slot: number, policy: PlotPrecisionPolicy, fill: boolean, active
 }
 function primary(plan: Plan, active: boolean, precision: number): IndicatorCreate<Row> {
   const { outputs, context, policy } = plan;
-  const visible = active ? outputs.filter((output) => output.style.visible) : [];
+  const visible = active
+    ? outputs.filter((output) => output.style.visible && !output.rasterBatchKey)
+    : [];
   return {
     name: family(plan.slot, policy, false, active),
     shortName: "",
@@ -115,6 +119,9 @@ function primary(plan: Plan, active: boolean, precision: number): IndicatorCreat
         : []),
       ...(active && context.columnsBase ? [klineColumnsBaseFigure(context.columnsBase)] : []),
       ...(active ? (context.rangeAnchors ?? []).map(({ key, type }) => ({ key, type })) : []),
+      ...(active
+        ? klineMtpEnvelopeFigures(context.mtpBatch, outputs).map(({ key, type }) => ({ key, type }))
+        : []),
       ...visible.map((output) => ({
         key: output.outputId,
         title: "",
@@ -154,7 +161,9 @@ function primary(plan: Plan, active: boolean, precision: number): IndicatorCreat
     },
     // Data-free primary still paints declared reference levels through the existing domain.
     visible: active
-      ? visible.length > 0 || (context.references ?? []).some((level) => level.visible)
+      ? visible.length > 0 ||
+        !!context.mtpBatch?.outputs.some((output) => output.style.visible) ||
+        (context.references ?? []).some((level) => level.visible)
       : context.levels.length > 0
   };
 }
@@ -203,6 +212,7 @@ export function klineNativeMembers(chart: Chart, alive: () => boolean, axisName:
       entry.plan.context.fills = [];
       entry.plan.context.columnsBase = null;
       entry.plan.context.references = [];
+      delete entry.plan.context.mtpBatch;
     }
     if (entry.fillName) chart.removeIndicator(entry.plan.paneId, entry.fillName);
     chart.removeIndicator(entry.plan.paneId, entry.name);
@@ -311,7 +321,9 @@ export function klineNativeMembers(chart: Chart, alive: () => boolean, axisName:
           !domain ||
           (cached?.first === domain.first && cached.end === domain.end
             ? cached.value
-            : eligiblePublicPlots(plan.outputs, domain) ||
+            : (plan.context.mtpBatch
+                ? !!technicalMtpRange(plan.context.mtpBatch, domain.first, domain.end - 1)
+                : eligiblePublicPlots(plan.outputs, domain)) ||
               (domain.end > domain.first &&
                 (plan.context.references ?? []).some(
                   (level) => level.visible && level.timestamps.length > domain.first
@@ -408,33 +420,16 @@ export function klineNativeMembers(chart: Chart, alive: () => boolean, axisName:
           disposed: false
         };
         context.outputs = outputs;
+        const batch = (compiled.mtpBatches ?? []).find((item) => item.instanceId === instance.id);
+        if (batch) context.mtpBatch = batch;
+        else delete context.mtpBatch;
         context.fills = compiled.fills.filter((fill) => fill.instanceId === instance.id);
         context.references = (compiled.references ?? []).filter(
           (level) => level.instanceId === instance.id
         );
         context.columnsBase = klineColumnsBase(outputs);
         context.rangeAnchors = klineRangeAnchorFigures(outputs);
-        context.rows = outputs[0]!.timestamps.map((_timestamp, index) => {
-          const row = Object.assign(
-            Object.fromEntries(
-              outputs.map((output) => [output.outputId, output.values[index] ?? undefined])
-            ),
-            { [klineTechnicalIndex]: index }
-          );
-          const base = context.columnsBase;
-          for (const reference of klineReferenceFigures(context.references ?? [], outputs))
-            Object.defineProperty(row, reference.key, {
-              value: reference.level.value,
-              enumerable: false
-            });
-          if (base && base.plots.some((output) => Number.isFinite(output.values[index])))
-            Object.defineProperty(row, base.key, { value: base.value, enumerable: false });
-          for (const anchor of context.rangeAnchors ?? []) {
-            const value = anchor.values[index];
-            if (value != null) Object.defineProperty(row, anchor.key, { value, enumerable: false });
-          }
-          return row;
-        });
+        context.rows = klineNativeRows(context);
         context.levels = [
           ...new Set(outputs.flatMap((output) => (output.style.visible ? output.levels : [])))
         ].filter((level) => {
