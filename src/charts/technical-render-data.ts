@@ -337,6 +337,33 @@ export class TechnicalRenderData {
   valuesAt(timestamp: number) {
     return technicalCrosshairValues(this.outputs, timestamp);
   }
+  dataWindowValuesAt(timestamp: number) {
+    return technicalCrosshairValues(this.outputs, timestamp, true);
+  }
+  sampleAt(timestamp: number, instanceId: string, outputId: string) {
+    const output = this.outputs.find(
+      (item) =>
+        item.instanceId === instanceId &&
+        item.outputId === outputId &&
+        (item.valueVisible ?? item.style.visible)
+    );
+    if (!output || !Number.isFinite(timestamp)) return null;
+    let left = 0,
+      right = output.timestamps.length - 1;
+    while (left <= right) {
+      const index = Math.floor((left + right) / 2),
+        time = output.timestamps[index]!;
+      if (time === timestamp) {
+        const value = output.values[index];
+        return typeof value === "number" && Number.isFinite(value)
+          ? { output, index, value }
+          : null;
+      }
+      if (time < timestamp) left = index + 1;
+      else right = index - 1;
+    }
+    return null;
+  }
   dispose(): void {
     this.outputs = [];
     this.bars = [];

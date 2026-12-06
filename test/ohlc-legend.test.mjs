@@ -459,6 +459,18 @@ test("the adjacent card uses full translated price labels and volume of the sele
   assert.doesNotMatch(markup, /aria-live|class="ohlc ohlc-legend"/);
 });
 
+test("the complete OHLC card retains foreground priority over indicator value hints", () => {
+  const css = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), "utf8"),
+    layer = (source, selector) => Number(source.match(new RegExp(`${selector.replaceAll(".", "\\.")}\\s*\\{[^}]*z-index:\\s*(\\d+)`))?.[1]),
+    ohlcLayer = layer(css("ohlc-legend.css"), ".ohlc-candle-card"),
+    indicatorsLayer = layer(css("technical-indicators.css"), ".indicator-crosshair-tooltip-host");
+  assert.ok(Number.isFinite(ohlcLayer) && Number.isFinite(indicatorsLayer));
+  assert.ok(ohlcLayer > indicatorsLayer, "indicator hints must not obscure selected candle prices or volume");
+  const markup = candleCard([bar(100, 105)], 1000);
+  for (const label of ["Открытие", "Максимум", "Минимум", "Закрытие", "Изменение", "Объём"])
+    assert.match(markup, new RegExp(`<dt>${label}</dt>`));
+});
+
 test("the adjacent card shows real zero volume and marks missing values without fabricated prices", () => {
   const first = candleCard([{ ...bar(100, 105), volume: 0 }], 1000);
   assert.match(first, /<dt>Объём<\/dt><dd>0<\/dd>/);

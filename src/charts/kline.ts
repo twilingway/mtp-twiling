@@ -1,4 +1,6 @@
 import { ActionType, DomPosition, TooltipShowRule, dispose, init } from "klinecharts";
+import { attachKlineResponsiveResize } from "./kline-responsive-resize.js";
+import { indicatorPointReaders } from "./indicator-point-readers.js";
 import type { Coordinate, Point } from "klinecharts";
 import { MtpModel, activeMtpPeriods } from "../model/mtp.js";
 import { TIMEFRAMES } from "../model/history-codec.js";
@@ -201,21 +203,21 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     );
     options.paint(ctx, size.width, size.height, pointToPixel, "front");
   }
-  const resize = new ResizeObserver(() => {
-    chart.resize();
+  const resize = attachKlineResponsiveResize(chart, container, camera, (apply) => {
+    if (!apply(!live.retired)) return;
     priceAxis.refresh();
     volumeLayout.apply();
     technical?.apply();
     flushView();
     paintFront();
   });
-  resize.observe(container);
   chart.subscribeAction(ActionType.OnVisibleRangeChange, (range: { from: number }) => {
     if (!fittingLoaded && range.from < 80) options.onNearStart();
     paintFront();
   });
   function restoreView(view: ChartView) {
     if (!chart) return;
+    resize.restoredView();
     if (view.camera) chart.setBarSpace(view.camera.barSpace);
     else if (view.barSpace) chart.setBarSpace(view.barSpace);
     if (view.anchor) {
@@ -398,8 +400,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
         paintFront();
     },
     pointToPixel,
-    getTechnicalIndicatorValues: (timestamp) =>
-      live.retired ? [] : (technical?.valuesAt(timestamp) ?? []),
+    ...indicatorPointReaders(() => ({ owner: technical, retired: live.retired })),
     getLegacyIndicatorValues: (timestamp) =>
       live.retired
         ? []

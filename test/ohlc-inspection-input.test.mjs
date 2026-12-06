@@ -108,12 +108,12 @@ function fixture(mode = "candle", onHold = false) {
     clientY,
     target: nativeTarget
   });
-  const native = (type, touches = [touch()]) => {
+  const native = (type, touches = [touch()], target = nativeTarget) => {
     const event = new NativeTouchEvent(type, {
       touches,
       targetTouches: touches,
       changedTouches: touches,
-      target: nativeTarget
+      target
     });
     dispatch(event);
     return event;
@@ -186,7 +186,8 @@ function fixture(mode = "candle", onHold = false) {
     "./workspace-sync-controller.js": {
       publishWorkspaceCrosshair: (_controller, timestamp) => published.push(timestamp)
     },
-    "./chart-touch-inspection.js": load("screens/terminal/chart-touch-inspection.ts")
+    "./chart-touch-inspection.js": load("screens/terminal/chart-touch-inspection.ts"),
+    "./chart-control-target.js": { valueStripTarget: (target) => target instanceof Control && target.valueStrip === true }
   };
   const module = { exports: {} };
   class Control {
@@ -781,3 +782,30 @@ for (const ending of ["pan", "pinch", "blur", "lostcapture"]) {
     assert.equal(f.activations(), ending === "pan" ? 0 : 1);
   });
 }
+
+test("a native horizontal value-strip touchcancel preserves the pinned controller candle and blur still releases it", (t) => {
+  const f = fixture();
+  t.after(() => f.dispose());
+  f.down();
+  f.native("touchstart");
+  f.advance(480);
+  f.input().up(f.event(), false);
+  f.native("touchend", []);
+  f.flushFrames();
+  assert.equal(f.selected.at(-1), bars[0]);
+  const strip = new f.Control();
+  strip.valueStrip = true;
+  const before = f.selected.length;
+  for (const type of ["touchstart", "touchmove", "touchcancel", "touchend"]) {
+    const event = f.native(type, type === "touchstart" || type === "touchmove" ? [f.touch(5, 126, 20)] : [], strip);
+    assert.equal(event.defaultPrevented, false);
+  }
+  f.render();
+  assert.equal(f.selected.length, before, "native strip cancellation must not publish a null controller candle");
+  assert.equal(f.selected.at(-1), bars[0]);
+  assert.equal(f.crosshairs.at(-1).timestamp, 1000);
+  assert.equal(f.input().timestamp, 1000);
+  f.blur();
+  assert.equal(f.selected.at(-1), null);
+  assert.equal(f.crosshairs.at(-1).timestamp, null);
+});

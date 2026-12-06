@@ -374,15 +374,17 @@ export function IndicatorSettingsDialog() {
         ) : (
           <p>{t("Источник: закрытие свечи (Close)")}</p>
         )}
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            name="crosshair-values"
-            checked={crosshairValues}
-            onChange={(event) => setCrosshairValues(event.target.checked)}
-          />
-          {t("Значения под перекрестием")}
-        </label>
+        {!key.startsWith("mtp") && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              name="crosshair-values"
+              checked={crosshairValues}
+              onChange={(event) => setCrosshairValues(event.target.checked)}
+            />
+            {t("Значения под перекрестием")}
+          </label>
+        )}
         <label>
           {t("Цвет линии")}
           <input

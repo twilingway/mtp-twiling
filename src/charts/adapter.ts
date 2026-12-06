@@ -76,7 +76,14 @@ export interface ChartAdapter {
   ): void;
   technicalPaneMetrics?(): readonly TechnicalPaneMetric[];
   getTechnicalIndicatorValues?(timestamp: number): readonly IndicatorCrosshairValue[];
+  getTechnicalDataWindowValues?(timestamp: number): readonly IndicatorCrosshairValue[];
   getLegacyIndicatorValues?(timestamp: number): readonly IndicatorCrosshairValue[];
+  /** Exact plotted indicator sample in chart-container CSS coordinates, including its pane top. */
+  indicatorPointToPixel?(
+    timestamp: number,
+    instanceId: string,
+    outputId: string
+  ): PixelPoint | null;
   setTechnicalPaneFocus?(focus: TechnicalPaneFocus | null): void;
   /** Global X-axis location can differ from the price-pane bottom. */
   timeAxisTop?(): number;
@@ -108,6 +115,7 @@ export interface ChartAdapter {
   destroy(): void;
 }
 export interface ChartOptions extends DisplayPreferences {
+  onIndicatorValuesChanged?: (() => void) | undefined;
   technicalIndicators?: readonly TechnicalIndicatorInstance[];
   technicalPaneLayout?: readonly TechnicalPanePreference[];
   onTechnicalPaneLayout?:

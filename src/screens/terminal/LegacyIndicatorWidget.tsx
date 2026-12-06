@@ -14,6 +14,7 @@ import { useIndicatorMenuAction } from "./useIndicatorMenuAction.js";
 import { moveLegacyIndicator } from "./legacy-indicator-actions.js";
 import { removeLegacyIndicator } from "./legacy-indicator-widget-actions.js";
 import { useMobileLayout } from "./use-mobile-layout.js";
+import { useIndicatorWidgetReveal } from "./use-indicator-widget-reveal.js";
 
 export function LegacyIndicatorWidget({ indicator }: { indicator: IndicatorKey }) {
   const { state, controller } = useTerminal();
@@ -21,6 +22,8 @@ export function LegacyIndicatorWidget({ indicator }: { indicator: IndicatorKey }
   const mobile = useMobileLayout();
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useIndicatorWidgetReveal(root);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const closeMenu = useCallback((restore = false) => {
     setAnchor(null);
@@ -108,6 +111,7 @@ export function LegacyIndicatorWidget({ indicator }: { indicator: IndicatorKey }
   const label = t(INDICATOR_NAMES[indicator]);
   return (
     <div
+      ref={root}
       className={`legend-row indicator-widget ${shown && !drawingToolbarSettings(p.chartSettings).indicatorsHidden ? "" : "legend-hidden"}`}
       data-legacy-indicator={indicator}
       onContextMenu={(event) => {

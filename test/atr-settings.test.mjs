@@ -244,9 +244,11 @@ test("actual ATR form has three tabs, all twelve styles and independent output/v
   f.control(tree, "Сглаживание").props.onChange({ target: { value: "SMA" } });
   tabs[1].props.onClick();
   tree = f.render();
-  const style = f.control(tree, "Отображение");
-  assert.equal(walk(style, (n) => n.type === "option").length, 12);
-  style.props.onChange({ target: { value: "horizontal-segments" } });
+  const style = walk(tree, (n) => n.props?.label === "Отображение")[0];
+  assert.ok(style, "custom glyph selector is present");
+  assert.equal(style.props.value, "line");
+  assert.equal(walk(tree, (n) => n.type === "select" && n.props.value === "line").length, 0);
+  style.props.onChange("horizontal-segments");
   f.control(f.render(), "Точность").props.onChange({ target: { value: "4" } });
   f.control(f.render(), "Значения в строке состояния").props.onChange({
     target: { checked: false }
@@ -266,4 +268,26 @@ test("actual ATR form has three tabs, all twelve styles and independent output/v
   assert.equal(saved.display.statusLineValues, false);
   assert.equal(saved.visibility.hours, false);
   assert.deepEqual(saved.visibilityRanges.minutes, { min: 5, max: 59 });
+});
+
+test("ATR settings keep tabs and actions outside the scrolling body; Cancel discards input, color and plot drafts", () => {
+  const f = settings("atr", "ru");
+  const before = JSON.stringify(f.controller.getSnapshot().preferences.technicalIndicators);
+  let tree = f.render();
+  const form = walk(tree, (n) => n.type === "form")[0];
+  const body = walk(form, (n) => n.props?.className === "technical-settings-body")[0];
+  assert.ok(body);
+  assert.equal(walk(body, (n) => n.type === "footer" || n.props?.role === "tablist").length, 0);
+  assert.equal(walk(form, (n) => n.type === "footer").length, 1);
+  f.control(tree, "Период").props.onChange({ target: { value: "21" } });
+  walk(tree, (n) => n.type === "input" && n.props.type === "color")[0].props.onChange({
+    target: { value: "#123456" }
+  });
+  walk(tree, (n) => n.props?.label === "Отображение")[0].props.onChange("circles");
+  tree = f.render();
+  const footer = walk(tree, (n) => n.type === "footer")[0];
+  walk(footer, (n) => n.type === "button" && text(n) === "Отмена")[0].props.onClick();
+  assert.equal(f.controller.getSnapshot().dialog, null);
+  assert.equal(f.writes.length, 0);
+  assert.equal(JSON.stringify(f.controller.getSnapshot().preferences.technicalIndicators), before);
 });

@@ -24,6 +24,8 @@ import { klineCompactCrosshair } from "./technical-compact-crosshair.js";
 import { klineNativeMembers } from "./kline-native-members.js";
 import { klineCalendarRegions } from "./kline-calendar-regions.js";
 import { klineTechnicalLabels } from "./kline-technical-labels.js";
+import { klineIndicatorPoint, klineLegacyVolumePoint } from "./kline-indicator-point.js";
+import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
 
 const COMPACT_AXIS = "PERSONAL_TA_COMPACT_AXIS";
 let compactAxisRegistered = false;
@@ -88,6 +90,7 @@ export function klineTechnical(
           if (disposed || !alive()) return;
           changed();
           onSettled();
+          options.onIndicatorValuesChanged?.();
         });
       });
     }
@@ -217,9 +220,26 @@ export function klineTechnical(
     }
     apply();
     settlement.schedule();
+    options.onIndicatorValuesChanged?.();
   }
   return {
     valuesAt: (timestamp: number) => calculation.valuesAt(timestamp),
+    dataWindowValuesAt: (timestamp: number) => calculation.dataWindowValuesAt(timestamp),
+    pointAt(timestamp: number, instanceId: string, outputId: string) {
+      if (disposed || !alive() || drawingToolbarSettings(options.settings).indicatorsHidden)
+        return null;
+      if (instanceId === "volume")
+        return klineLegacyVolumePoint(chart, options, metrics(), timestamp, outputId);
+      const sample = calculation.sampleAt(timestamp, instanceId, outputId);
+      return sample
+        ? klineIndicatorPoint(
+            chart,
+            metrics().find((pane) => pane.key === sample.output.paneKey),
+            sample.index,
+            sample.value
+          )
+        : null;
+    },
     updateInputs(inputs: TechnicalSupplementalInputs) {
       if (!disposed && alive() && calculation.setSupplementalInputs(inputs, options.row.uid))
         reconcile();

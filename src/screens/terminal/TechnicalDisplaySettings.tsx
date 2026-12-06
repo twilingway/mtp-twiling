@@ -23,7 +23,7 @@ export function renderTechnicalDisplaySettings({
     ru: string,
     en: string
   ) => (
-    <label key={key}>
+    <label key={key} className="technical-flag">
       <span>{text(ru, en)}</span>
       <input
         type="checkbox"
@@ -36,7 +36,7 @@ export function renderTechnicalDisplaySettings({
   if (crosshairOnly) return crosshair;
   return (
     <>
-      <label>
+      <label className="technical-setting-row">
         <span>{text("Точность", "Precision")}</span>
         <select
           value={display?.precision ?? "default"}
@@ -92,7 +92,7 @@ export function renderTechnicalVisibilitySettings({
   ];
   return units.map(([key, ru, en]) => (
     <div key={key} className="technical-visibility-range">
-      <label>
+      <label className="technical-flag">
         <span>{english ? en : ru}</span>
         <input
           type="checkbox"

@@ -42,7 +42,7 @@ test("touch context suppression survives release, expires, and yields immediatel
   );
 });
 
-function nativeFixture() {
+function nativeFixture(ignoredTarget = () => false) {
   const listeners = new Map();
   const removals = [];
   const sdk = [];
@@ -100,7 +100,8 @@ function nativeFixture() {
       pending = false;
       cancellations++;
     },
-    () => pending
+    () => pending,
+    ignoredTarget
   );
   const touch = (identifier = 1, clientX = 100, clientY = 20) => ({
     identifier,
@@ -115,7 +116,7 @@ function nativeFixture() {
       changedTouches: touches,
       ...patch
     });
-    event.target = target;
+    event.target = patch.target ?? target;
     dispatch(event);
     return event;
   };
@@ -168,6 +169,27 @@ test("pending native start and slop move are buffered without preventing browser
   assert.equal(noncancelable.defaultPrevented, false);
   assert.equal(noncancelable.stopped, true);
   assert.equal(f.sdk.length, 0, "the held gesture never reaches SDK long-tap listeners");
+  f.unbind();
+});
+
+test("native pan-x strip cancellation preserves a pinned inspection without claiming scrolling; canvas-owned cancellation and pinch still clean up", () => {
+  const strip = {},
+    f = nativeFixture((target) => target === strip);
+  for (const type of ["touchstart", "touchmove", "touchcancel", "touchcancel", "touchend"]) {
+    const event = f.emit(type, type === "touchstart" || type === "touchmove" ? [f.touch(5, 126, 20)] : [], { target: strip });
+    assert.equal(event.defaultPrevented, false, `${type} must not prevent the strip's native scroll`);
+    assert.equal(event.stopped, false);
+  }
+  assert.equal(f.cancellations(), 0, "a read-only strip's browser cancellation cannot clear the selected candle");
+  f.setPending(true);
+  f.emit("touchstart");
+  f.setActive(true);
+  f.emit("touchcancel", []);
+  assert.equal(f.cancellations(), 1, "real held canvas gestures continue to cancel");
+  f.setPending(true);
+  f.emit("touchstart");
+  f.emit("touchstart", [f.touch(1), f.touch(2)], { target: strip });
+  assert.equal(f.cancellations(), 2, "a second finger on the strip does not steal a pending canvas-owned pinch");
   f.unbind();
 });
 

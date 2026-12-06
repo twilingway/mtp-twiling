@@ -6,6 +6,7 @@ import { shallowEqual } from "./snapshot-selector.js";
 import { moveTechnicalIndicator } from "./technical-indicator-actions.js";
 import { useIndicatorMenuAction } from "./useIndicatorMenuAction.js";
 import { TechnicalIndicatorWidget } from "./TechnicalIndicatorWidget.js";
+import { useIndicatorWidgetReveal } from "./use-indicator-widget-reveal.js";
 
 export function TechnicalRows({
   group
@@ -16,10 +17,12 @@ export function TechnicalRows({
   const { state, controller } = useTerminal(selectTechnicalRowsState, shallowEqual);
   const { pending, run } = useIndicatorMenuAction(controller);
   const dragging = useRef<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useIndicatorWidgetReveal(root);
   const blocked =
     pending || !!(state.importingBackup || state.importRecoveryRequired || state.backupBusy);
   return (
-    <div className="technical-indicator-rows" data-technical-group={group.key}>
+    <div ref={root} className="technical-indicator-rows" data-technical-group={group.key}>
       {group.instances.map((instance) => (
         <div
           key={instance.id}
