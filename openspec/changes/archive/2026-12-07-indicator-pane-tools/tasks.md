@@ -2,89 +2,89 @@
 
 ## 1. Общие контракты и совместимое хранение
 
-- [ ] 1.1 Добавить типы input, MTP preset/outputs, priceLineColor и DrawingBinding/DrawingSpace по
+- [x] 1.1 Добавить типы input, MTP preset/outputs, priceLineColor и DrawingBinding/DrawingSpace по
       design; проверить строгий TypeScript и согласованность контрактов всех исполнителей.
-- [ ] 1.2 Расширить validators/allowlists backup, clipboard, Drive, Яндекс Диска и guest conversion;
+- [x] 1.2 Расширить validators/allowlists backup, clipboard, Drive, Яндекс Диска и guest conversion;
       focused tests проверяют roundtrip новых полей, отказ от неизвестных полей и отсутствие ключей
       в export.
-- [ ] 1.3 Ввести feature-schema3, IDB4 и reader guard без удаления данных; тестами доказать чтение
+- [x] 1.3 Ввести feature-schema3, IDB4 и reader guard без удаления данных; тестами доказать чтение
       схем 1/2, сохранение binary history и ключей, отказ старого/будущего читателя без перезаписи.
-- [ ] 1.4 Подключить полную проверку графа до import/save; tests проверяют цикл, самоссылку,
+- [x] 1.4 Подключить полную проверку графа до import/save; tests проверяют цикл, самоссылку,
       несовместимость, необъявленный output известного источника, сохранение missing instance и
       объявленного неактивного MTP output как unavailable через JSON/Drive roundtrip.
 
 ## 2. Числовые зависимости и MTP
 
-- [ ] 2.1 Реализовать чистый scalar registry/dispatch для первоначального whitelist из design; tests
+- [x] 2.1 Реализовать чистый scalar registry/dispatch для первоначального whitelist из design; tests
       сравнивают kernels с эталонными числовыми рядами и отвергают OHLC/VWMA/VWAP получателей.
-- [ ] 2.2 Реализовать топологический DAG и транзитивное cache invalidation; tests покрывают hidden,
+- [x] 2.2 Реализовать топологический DAG и транзитивное cache invalidation; tests покрывают hidden,
       missing source, цепочку из нескольких звеньев, изменение параметров и обновление последней
       свечи.
-- [ ] 2.3 Добавить технический MTP с preset и стабильными sma-N outputs; тесты SMA-oracle проверяют
+- [x] 2.3 Добавить технический MTP с preset и стабильными sma-N outputs; тесты SMA-oracle проверяют
       периоды legacy-групп, ATR14→SMA4 на 17-й/→SMA640 на 653-й свече, null gaps и отсутствие future
       data.
-- [ ] 2.4 Подключить общее вычисление графа и MTP batch carrier к render data; focused tests
+- [x] 2.4 Подключить общее вычисление графа и MTP batch carrier к render data; focused tests
       проверяют неизменность legacy MTP и ограниченное число native series при 151 выходе.
-- [ ] 2.5 Добавить выбор экземпляра/активного выхода в settings отдельно от pane, сохранять
+- [x] 2.5 Добавить выбор экземпляра/активного выхода в settings отдельно от pane, сохранять
       unavailable состояние; tests проверяют draft/save/cancel, запрет цикла и отсутствие close
       fallback.
-- [ ] 2.6 Обновить описание числовых источников и доступных формул; проверить соответствие
+- [x] 2.6 Обновить описание числовых источников и доступных формул; проверить соответствие
       документированного whitelist реальному registry и примеру MTP от ATR.
 
 ## 3. Пространства рисунков и взаимодействие
 
-- [ ] 3.1 Реализовать resolver DrawingSpace и общий контракт проекции произвольного значения; tests
+- [x] 3.1 Реализовать resolver DrawingSpace и общий контракт проекции произвольного значения; tests
       проверяют main, indicator, legacy-volume, absolute CSS bounds, inverse roundtrip и
       unavailable.
-- [ ] 3.2 Подключить space к paint/front/back/hit-test/selection и repaint при Y-scale; focused
+- [x] 3.2 Подключить space к paint/front/back/hit-test/selection и repaint при Y-scale; focused
       tests проверяют clipping, порядок слоёв и отсутствие целей соседних панелей.
-- [ ] 3.3 Подключить space к созданию, drag, semantic controls и touch с фиксацией gesture
+- [x] 3.3 Подключить space к созданию, drag, semantic controls и touch с фиксацией gesture
       generation; tests покрывают пересечение границы, Escape/pointercancel, перенос/удаление
       источника и undo/redo.
-- [ ] 3.4 Обновить координатные поля, axis labels, annotation editor, магнит и precision/minMove;
+- [x] 3.4 Обновить координатные поля, axis labels, annotation editor, магнит и precision/minMove;
       tests проверяют отрицательный MACD, отсутствие OHLC snapping и точное сохранение ручного ввода
       1.2345 при minMove 0.1/precision 1, включая reload без округления к шагу.
-- [ ] 3.5 Ввести явную совместимость OHLCV-инструментов и выбор instance/output в неоднозначной
+- [x] 3.5 Ввести явную совместимость OHLCV-инструментов и выбор instance/output в неоднозначной
       панели, даже при общей шкале; tests проверяют запрет VWAP/profile/bars pattern и выбор второго
       из двух ATR с правильным следованием рисунка при его переносе/удалении.
-- [ ] 3.6 Показать unavailable привязки в дереве объектов и сохранить orphan при удалении панели;
+- [x] 3.6 Показать unavailable привязки в дереве объектов и сохранить orphan при удалении панели;
       tests проверяют разные slots, восстановление источника, clone/clipboard и отсутствие переноса
       на main.
-- [ ] 3.7 Документировать привязки, поддержанные инструменты и поведение недоступного источника;
+- [x] 3.7 Документировать привязки, поддержанные инструменты и поведение недоступного источника;
       проверить соответствие принятому требованию сохранения рисунков при удалении панели.
 
 ## 4. Адаптеры и цвет горизонтали
 
-- [ ] 4.1 Подключить batch MTP и пространства рисунков в Lightweight Charts; focused adapter tests
+- [x] 4.1 Подключить batch MTP и пространства рисунков в Lightweight Charts; focused adapter tests
       покрывают main/subpane/volume, масштаб, clipping и отсутствие native series на каждую MA.
-- [ ] 4.2 Подключить batch MTP и пространства рисунков в KLineChart, включая front projection;
+- [x] 4.2 Подключить batch MTP и пространства рисунков в KLineChart, включая front projection;
       focused adapter tests покрывают перенос, Y-scale repaint, clipping и отдельный volume_pane.
-- [ ] 4.3 Добавить независимый priceLineColor в presentation и оба адаптера; tests проверяют
+- [x] 4.3 Добавить независимый priceLineColor в presentation и оба адаптера; tests проверяют
       неизменный plot/axis label color, opacity, отключение горизонтали и снятие override после
       reset.
-- [ ] 4.4 Добавить цвет и «Как у индикатора» в output style UI; tests проверяют hex-validation,
+- [x] 4.4 Добавить цвет и «Как у индикатора» в output style UI; tests проверяют hex-validation,
       draft/save/cancel/reset, reload и перенос настройки без изменения других выходов.
 
 ## 5. Компактные сведения инструмента
 
-- [ ] 5.1 Добавить начальный compact режим и доступное раскрытие/сворачивание на short touch
+- [x] 5.1 Добавить начальный compact режим и доступное раскрытие/сворачивание на short touch
       viewport; проверить размер цели 44×44, сохранение выбора и отсутствие изменения desktop ratio.
-- [ ] 5.2 Ограничить высоты и разделить scroll списка/сведений; focused UI checks проверяют поиск,
+- [x] 5.2 Ограничить высоты и разделить scroll списка/сведений; focused UI checks проверяют поиск,
       keyboard focus, смену символа без раскрытия и адаптацию при повороте.
-- [ ] 5.3 Документировать компактный режим и выполнить visual check 667×375, 844×390, 1280×570,
+- [x] 5.3 Документировать компактный режим и выполнить visual check 667×375, 844×390, 1280×570,
       portrait/desktop, включая поиск с клавиатурой; сохранить текстовый отчёт и пути снимков.
 
 ## 6. Общая проверка и ревью
 
-- [ ] 6.1 Координатор запускает `pnpm.cmd check` и `pnpm.cmd spec:validate` для одной общей версии;
+- [x] 6.1 Координатор запускает `pnpm.cmd check` и `pnpm.cmd spec:validate` для одной общей версии;
       все обязательные проверки проходят, изменения посторонних файлов исключены из commit.
-- [ ] 6.2 В изолированном визуальном агенте проверить реальные данные обоих движков: MTP от ATR,
+- [x] 6.2 В изолированном визуальном агенте проверить реальные данные обоих движков: MTP от ATR,
       price MTP, рисунки и touch/desktop editing, перенос панелей, orphan, цвет/reset и landscape
       список; отчёт различает визуальные проверки, DOM checks, эмуляцию и физическое устройство.
-- [ ] 6.3 Проверить обновление существующего профиля и JSON/Drive/Яндекс/guest roundtrip на одной
+- [x] 6.3 Проверить обновление существующего профиля и JSON/Drive/Яндекс/guest roundtrip на одной
       проверяемой сборке; отчёт подтверждает сохранность прежних настроек, разметки и локальных
       ключей.
-- [ ] 6.4 Провести независимое read-only ревью требований, pure-core, совместимости и доказательств;
+- [x] 6.4 Провести независимое read-only ревью требований, pure-core, совместимости и доказательств;
       устранить найденные ошибки и проверить отсутствие незакрытых обязательных замечаний.
 
 ## Workflow follow-up
