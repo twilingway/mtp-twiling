@@ -93,7 +93,9 @@ async function fixture(enabled = true, shared, overrides = {}) {
       new (load("services/yandex/transport.ts").YandexTransport)(authorization, {
         fetch: disk.fetcher,
         sleep: async () => {},
-        timeoutMs: 100
+        // Fake response bodies include crypto work; hosted CI can exceed 100 ms under load.
+        // Dedicated timeout/deadline cases provide their own short limits.
+        timeoutMs: 2000
       }),
     lock: async (_, run) => run(),
     ...overrides
