@@ -95,6 +95,9 @@ test("library search matches case-insensitive label/alias substrings within its 
   assert.deepEqual(find("scripts", "rsi"), []);
   assert.deepEqual(find("technicals", "not searchable"), []);
   assert.deepEqual(find("scripts", ""), ["mtpAll", "mtp160"]);
+  assert.deepEqual(find("all", "rSi"), ["rsi"]);
+  assert.deepEqual(find("all", "МТП"), ["mtpAll"]);
+  assert.deepEqual(find("all", ""), ["mtpAll", "mtp160", "rsi", "sma", "ema"]);
   assert.equal(JSON.stringify(entries), before);
 });
 
@@ -126,7 +129,7 @@ function walk(node, predicate, result = []) {
   return result;
 }
 function harness() {
-  const state = ["scripts", ""],
+  const state = [],
     refs = [{ current: null }, { current: null }];
   let stateIndex = 0,
     refIndex = 0;
@@ -163,16 +166,24 @@ function harness() {
   return { render, refs, added, closes };
 }
 
-test("dialog has exactly two sections; section switch/search keeps disabled reason and prevents disabled selection", () => {
+test("dialog defaults to all indicators; explicit section switch/search keeps disabled reason and prevents disabled selection", () => {
   const h = harness();
   let tree = h.render();
   const sections = walk(tree, (node) => node.type === "nav")[0];
-  assert.equal(walk(sections, (node) => node.type === "button").length, 2);
+  const sectionButtons = walk(sections, (node) => node.type === "button");
+  assert.equal(sectionButtons.length, 3);
+  assert.equal(sectionButtons[0].props["aria-current"], "page");
+  assert.deepEqual(
+    walk(tree, (node) => node.props?.["data-indicator-id"]).map(
+      (node) => node.props["data-indicator-id"]
+    ),
+    ["mtpAll", "mtp160", "rsi", "sma", "ema"]
+  );
   const scriptButtons = walk(tree, (node) => node.props?.["data-indicator-id"]);
   scriptButtons[0].props.onClick();
   scriptButtons[0].props.onClick();
   assert.deepEqual(h.added, ["mtpAll", "mtpAll"]);
-  walk(sections, (node) => node.type === "button")[1].props.onClick();
+  sectionButtons[2].props.onClick();
   tree = h.render();
   const rsi = walk(tree, (node) => node.props?.["data-indicator-id"] === "rsi")[0];
   assert.equal(rsi.props.disabled, true);
@@ -189,6 +200,29 @@ test("dialog has exactly two sections; section switch/search keeps disabled reas
   );
   search.props.onChange({ target: { value: "no matches" } });
   assert.equal(walk(h.render(), (node) => node.props?.role === "status").length, 1);
+});
+
+test("search spans scripts and technicals by default and only an explicit section narrows results", () => {
+  const h = harness();
+  const visible = () =>
+    walk(h.render(), (node) => node.props?.["data-indicator-id"]).map(
+      (node) => node.props["data-indicator-id"]
+    );
+  let tree = h.render();
+  const search = walk(tree, (node) => node.type === "input")[0];
+  search.props.onChange({ target: { value: "rsi" } });
+  assert.deepEqual(visible(), ["rsi"]);
+  tree = h.render();
+  const sections = walk(
+    walk(tree, (node) => node.type === "nav")[0],
+    (node) => node.type === "button"
+  );
+  sections[1].props.onClick();
+  assert.deepEqual(visible(), []);
+  sections[0].props.onClick();
+  assert.deepEqual(visible(), ["rsi"]);
+  search.props.onChange({ target: { value: "" } });
+  assert.deepEqual(visible(), ["mtpAll", "mtp160", "rsi", "sma", "ema"]);
 });
 
 test("search ArrowDown targets enabled results; list navigation wraps and Escape routes once to onClose", () => {
@@ -237,6 +271,7 @@ test("actual React SSR renders localized scripts and active badge without unsupp
       })
     );
     assert.match(html, /<dialog/);
+    assert.match(html, locale === "ru" ? /Все индикаторы/ : /All indicators/);
     assert.match(html, locale === "ru" ? /Мои скрипты/ : /My scripts/);
     assert.match(html, locale === "ru" ? /Теханализ/ : /Technicals/);
     assert.match(html, locale === "ru" ? /Добавлен/ : /Added/);
@@ -491,6 +526,12 @@ test("terminal library exposes the searchable catalog and creates real TA instan
   assert.ok(
     dialog.props.entries.filter((entry) => !entry.available).every((entry) => entry.reason)
   );
+  assert.ok(
+    model
+      .filterIndicatorLibrary(dialog.props.entries, "all", "ATR")
+      .some((entry) => entry.id === "STD;Average_True_Range" && entry.available)
+  );
+  assert.equal(model.filterIndicatorLibrary(dialog.props.entries, "scripts", "ATR").length, 0);
   dialog.props.onAdd("STD;SMA");
   await new Promise(setImmediate);
   assert.equal(f.controller.getSnapshot().preferences.indicators.ma, false);

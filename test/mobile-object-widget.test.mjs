@@ -143,6 +143,7 @@ function menuDismissHarness({ mobile = true, kind = "drawing" } = {}) {
         Fragment: "fragment"
       },
       "../../../i18n/messages.js": { t: (value) => value },
+      "../../../model/drawing-lock.js": load("../../../model/drawing-lock.ts"),
       "../../../model/drawing-model.js": { TOOL_NAMES: { segment: "Line" } },
       "../../../model/indicator-legend.js": { indicatorShown: () => true },
       "../state.js": { INDICATOR_NAMES: { ma: "MA" } },
@@ -394,7 +395,8 @@ function renderContextMenu({ width, height, mobile, kind = "drawing" }) {
     selectedObject: "selected",
     contextMenu: { x: 128, y: 226, target: { kind, id: "selected" } },
     drawings: kind === "drawing" ? [{ id: "selected", name: "segment", points: [] }] : [],
-    images: kind === "image" ? [{ id: "selected", name: "Photo", width: 100 }] : []
+    images: kind === "image" ? [{ id: "selected", name: "Photo", width: 100 }] : [],
+    preferences: { chartSettings: {} }
   };
   const { ContextMenu } = load(
     "ContextMenu.tsx",
@@ -411,6 +413,7 @@ function renderContextMenu({ width, height, mobile, kind = "drawing" }) {
         Fragment: "fragment"
       },
       "../../../i18n/messages.js": { t: (value) => value },
+      "../../../model/drawing-lock.js": load("../../../model/drawing-lock.ts"),
       "../../../model/drawing-model.js": { TOOL_NAMES: { segment: "Line" } },
       "../../../model/indicator-legend.js": {},
       "../state.js": {},
@@ -619,6 +622,7 @@ function componentHarness(
       },
       "../../../i18n/messages.js": { t: (value) => value },
       "../../../model/drawing-annotation.js": annotations,
+      "../../../model/drawing-lock.js": load("../../../model/drawing-lock.ts"),
       "../../../model/drawing-model.js": {
         TOOL_NAMES: Object.fromEntries(tools.map((name) => [name, name])),
         drawingStyle: (drawing) => ({

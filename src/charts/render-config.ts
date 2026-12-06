@@ -60,6 +60,7 @@ export function chartRenderConfigKey(settings: ChartSettings, flags: IndicatorFl
       priceLine: settings.priceLine !== false,
       ...(settings.lastPriceColor && { lastPriceColor: settings.lastPriceColor }),
       indicatorOptions,
+      ...(settings.indicatorOrder ? { indicatorOrder: settings.indicatorOrder } : {}),
       ...(flags.volume && !tools.indicatorsHidden
         ? { volumeAverage: volumeAverageSettings(settings) }
         : {}),

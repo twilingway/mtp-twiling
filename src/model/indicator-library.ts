@@ -1,4 +1,5 @@
 export type IndicatorLibraryCategory = "scripts" | "technicals";
+export type IndicatorLibraryScope = "all" | IndicatorLibraryCategory;
 
 export interface IndicatorLibraryEntry<Id extends string = string> {
   id: Id;
@@ -12,13 +13,13 @@ export interface IndicatorLibraryEntry<Id extends string = string> {
 
 export function filterIndicatorLibrary<Id extends string>(
   entries: readonly IndicatorLibraryEntry<Id>[],
-  category: IndicatorLibraryCategory,
+  scope: IndicatorLibraryScope,
   query: string
 ): IndicatorLibraryEntry<Id>[] {
   const term = query.normalize("NFKC").trim().toLowerCase();
   return entries.filter(
     (entry) =>
-      entry.category === category &&
+      (scope === "all" || entry.category === scope) &&
       (!term ||
         [entry.label, ...(entry.aliases ?? [])].some((label) =>
           label.normalize("NFKC").toLowerCase().includes(term)

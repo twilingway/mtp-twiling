@@ -20,6 +20,7 @@ import {
   drawStudyRange
 } from "./technical-study-paint.js";
 import type { FillPoint } from "./technical-study-paint.js";
+import { drawTechnicalPlotStyle, plotStyleUsesZero } from "./technical-plot-style-paint.js";
 
 type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 type Point = { x: number; y: number };
@@ -64,6 +65,19 @@ export class LightweightTechnicalPrimitive implements ISeriesPrimitive<Time> {
   }
   autoscaleInfo() {
     const output = this.output;
+    const geometry = output?.presentation?.geometry;
+    if (
+      output?.style.visible &&
+      geometry?.kind === "plot-style" &&
+      plotStyleUsesZero(geometry.style)
+    ) {
+      const bounds = this.bounds(output.timestamps, 0);
+      if (bounds)
+        for (let i = bounds.first; i <= bounds.last; i++)
+          if (Number.isFinite(output.values[i]))
+            return { priceRange: { minValue: 0, maxValue: 0 } };
+      return null;
+    }
     const candle = output?.presentation?.candleValues;
     const paired = output?.presentation?.pairedValues;
     const lows = candle?.low ?? paired,
@@ -203,7 +217,21 @@ export class LightweightTechnicalPrimitive implements ISeriesPrimitive<Time> {
                 ? [2 * hx, 4 * hx]
                 : []
           );
-          if (
+          if (geometry.kind === "plot-style") {
+            drawTechnicalPlotStyle(
+              ctx,
+              geometry.style,
+              output.style,
+              bounds.first,
+              bounds.last,
+              (index) => this.point(output.timestamps[index]!, output.values[index]),
+              (index) => presentationColor(output.presentation!, index) ?? output.style.color,
+              this.chart.timeScale().options().barSpacing,
+              this.point(output.timestamps[bounds.first]!, 0)?.y ?? null,
+              hx,
+              vy
+            );
+          } else if (
             geometry.kind === "range-bars" ||
             geometry.kind === "marker" ||
             geometry.kind === "candles"

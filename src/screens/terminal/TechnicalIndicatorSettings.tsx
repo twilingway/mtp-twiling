@@ -1,4 +1,11 @@
+import { renderTechnicalOutputStyles } from "./TechnicalOutputStyles.js";
+import {
+  renderTechnicalDisplaySettings,
+  renderTechnicalVisibilitySettings
+} from "./TechnicalDisplaySettings.js";
 import { useRef, useState } from "react";
+import { calculateAtrTimeframe } from "../../model/technical-indicators/atr-timeframe.js";
+import { technicalCalculationContext } from "../../charts/technical-calculation-context.js";
 import {
   technicalChoiceLabel,
   technicalParameterLabel
@@ -43,14 +50,22 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
   )!;
   const [parameters, setParameters] = useState<Record<string, string | boolean>>(() =>
     Object.fromEntries(
-      Object.entries(instance.params).map(([key, value]) => [
-        key,
-        typeof value === "boolean" ? value : String(value)
-      ])
+      definition.parameters.map((parameter) => {
+        const value =
+          (instance.params as Record<string, string | number | boolean | undefined>)[
+            parameter.key
+          ] ?? parameter.defaultValue;
+        return [parameter.key, typeof value === "boolean" ? value : String(value)];
+      })
     )
   );
   const [pane, setPane] = useState(technicalPaneKey(instance.pane));
   const [styles, setStyles] = useState<Record<string, OutputStyle> | undefined>(instance.styles);
+  const [display, setDisplay] = useState(instance.display);
+  const [visibility, setVisibility] = useState(instance.visibility);
+  const [visibilityRanges, setVisibilityRanges] = useState(instance.visibilityRanges);
+  const [tab, setTab] = useState("inputs");
+  const atr = instance.definitionId === "atr";
   const [error, setError] = useState("");
   const draft = {
     ...instance,
@@ -67,6 +82,17 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
     isTechnicalIndicatorInstance(draft) &&
     technicalCalculationUnavailableReason(draft, state.candles?.length ?? 0) ===
       "calculation-limit";
+  const timeframeReason =
+    isTechnicalIndicatorInstance(draft) && draft.definitionId === "atr"
+      ? calculateAtrTimeframe(
+          [],
+          { ...draft.params, smoothing: draft.params.smoothing ?? "RMA" },
+          technicalCalculationContext(
+            state.preferences.timeframe,
+            state.rows?.find((row) => row.uid === state.preferences.instrumentUid)
+          )
+        ).reason
+      : undefined;
   const { pending, run } = useIndicatorMenuAction(controller);
   const groups = technicalIndicatorGroups(state.preferences.technicalIndicators ?? []);
   const ownPane = `pane:${instance.id}`;
@@ -130,7 +156,10 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
           const candidate: unknown = {
             ...draft,
             pane: pane === "price" ? { kind: "overlay" } : { kind: "pane", id: pane.slice(5) },
-            ...(styles === undefined ? {} : { styles })
+            ...(styles === undefined ? {} : { styles }),
+            ...(display === undefined ? {} : { display }),
+            ...(visibility === undefined ? {} : { visibility }),
+            ...(visibilityRanges === undefined ? {} : { visibilityRanges })
           };
           if (!current || !isTechnicalIndicatorInstance(candidate)) {
             setError(
@@ -153,14 +182,43 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
           });
         }}
       >
-        <fieldset disabled={pending || !current}>
-          <legend>{text("Параметры", "Inputs")}</legend>
+        {atr && (
+          <div
+            className="technical-settings-tabs"
+            role="tablist"
+            aria-label={text("Настройки ATR", "ATR settings")}
+          >
+            {[
+              ["inputs", "Аргументы", "Inputs"],
+              ["style", "Стиль", "Style"],
+              ["visibility", "Видимость", "Visibility"]
+            ].map(([id, ru, en]) => (
+              <button
+                type="button"
+                role="tab"
+                key={id}
+                aria-selected={tab === id}
+                onClick={() => setTab(id!)}
+              >
+                {text(ru!, en!)}
+              </button>
+            ))}
+          </div>
+        )}
+        <fieldset hidden={atr && tab !== "inputs"} disabled={pending || !current}>
+          <legend>{text(atr ? "Аргументы" : "Параметры", "Inputs")}</legend>
           {definition.parameters.map((parameter) => (
             <label key={parameter.key}>
               <span>
                 {parameter.key === "comparisonUid"
                   ? text("Инструмент для сравнения", "Comparison instrument")
-                  : technicalParameterLabel(parameter.key, locale)}
+                  : parameter.key === "smoothing"
+                    ? text("Сглаживание", "Smoothing")
+                    : atr && parameter.key === "timeframe"
+                      ? text("Интервал расчёта", "Calculation timeframe")
+                      : parameter.key === "waitForTimeframeCloses"
+                        ? text("Ждать закрытия интервала", "Wait for timeframe closes")
+                        : technicalParameterLabel(parameter.key, locale)}
               </span>
               {parameter.key === "comparisonUid" ? (
                 <CorrelationInstrumentSelect
@@ -185,7 +243,9 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
                   {(parameter.type === "source" ? PRICE_SOURCES : parameter.choices).map(
                     (source) => (
                       <option key={source} value={source}>
-                        {technicalChoiceLabel(source, locale)}
+                        {atr && parameter.key === "timeframe" && source === "chart"
+                          ? text("Как на графике", "Chart")
+                          : technicalChoiceLabel(source, locale)}
                       </option>
                     )
                   )}
@@ -274,134 +334,41 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
           </p>
         )}
         {limited && <p role="status">{calculationLimitMessage(english)}</p>}
-        <fieldset disabled={pending || !current}>
+        {timeframeReason && (
+          <p role="status">
+            {english
+              ? "This calculation timeframe requires complete source candles and confirmed exchange sessions; it is unavailable for this chart."
+              : timeframeReason}
+          </p>
+        )}
+        <fieldset hidden={atr && tab !== "style"} disabled={pending || !current}>
           <legend>{text("Стиль", "Style")}</legend>
-          {styleOutputs.map((output) => {
-            const value = displayStyle(output.id, styles);
-            const title =
-              instance.definitionId === "keltner-channels"
-                ? text(
-                    output.id === "basis"
-                      ? "Основа"
-                      : output.id === "upper"
-                        ? "Верхняя граница"
-                        : "Нижняя граница",
-                    output.title
-                  )
-                : undefined;
-            const background = output.id === "background";
-            const referenceTitle =
-              output.id === "upperBand"
-                ? text("Верхняя граница", "Upper Band")
-                : output.id === "middleBand"
-                  ? text("Средняя граница", "Middle Band")
-                  : output.id === "lowerBand"
-                    ? text("Нижняя граница", "Lower Band")
-                    : background
-                      ? text("Фон", "Background")
-                      : undefined;
-            const cross = definition.presentation?.plots.some(
-              (plot) => plot.id === output.id && plot.geometry.kind === "cross"
-            );
-            return (
-              <div key={output.id} className="technical-output-style">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={value.visible}
-                    onChange={(event) => style(output.id, { visible: event.target.checked })}
-                  />
-                  {referenceTitle ??
-                    title ??
-                    (output.id === "upTrend"
-                      ? text("Восходящий тренд", "Up Trend")
-                      : output.id === "downTrend"
-                        ? text("Нисходящий тренд", "Down Trend")
-                        : output.id === "longExit"
-                          ? text("Выход из длинной позиции", "Long Exit")
-                          : output.id === "shortExit"
-                            ? text("Выход из короткой позиции", "Short Exit")
-                            : output.title)}
-                </label>
-                <label>
-                  {text("Цвет", "Color")}
-                  <input
-                    type="color"
-                    value={value.color}
-                    onChange={(event) => style(output.id, { color: event.target.value })}
-                  />
-                </label>
-                {!background && (
-                  <label>
-                    {cross ? text("Размер", "Size") : text("Толщина", "Width")}
-                    <input
-                      type="number"
-                      min="1"
-                      max="4"
-                      required
-                      value={value.width}
-                      onChange={(event) => style(output.id, { width: Number(event.target.value) })}
-                    />
-                  </label>
-                )}
-                {!background && !cross && (
-                  <label>
-                    {text("Линия", "Line")}
-                    <select
-                      value={value.lineStyle}
-                      onChange={(event) =>
-                        style(output.id, {
-                          lineStyle: event.target.value as NonNullable<OutputStyle["lineStyle"]>
-                        })
-                      }
-                    >
-                      <option value="solid">━━━━</option>
-                      <option value="dashed">╍ ╍ ╍</option>
-                      <option value="dotted">· · · · ·</option>
-                    </select>
-                  </label>
-                )}
-                <label className="technical-opacity">
-                  {text("Непрозрачность", "Opacity")}
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={Math.round((value.opacity ?? 1) * 100)}
-                    onChange={(event) =>
-                      style(output.id, { opacity: Number(event.target.value) / 100 })
-                    }
-                  />
-                  <output>{Math.round((value.opacity ?? 1) * 100)}%</output>
-                </label>
-                <svg width="100%" height={cross ? 16 : 12} aria-hidden="true">
-                  <path
-                    d={
-                      cross
-                        ? [12, 40, 68]
-                            .map((x) => {
-                              const arm = 2 + value.width;
-                              return `M${x - arm} 8H${x + arm}M${x} ${8 - arm}V${8 + arm}`;
-                            })
-                            .join("")
-                        : "M2 6H220"
-                    }
-                    stroke={value.color}
-                    strokeWidth={cross ? Math.max(1, value.width / 2) : value.width}
-                    opacity={value.opacity}
-                    strokeDasharray={
-                      !cross && value.lineStyle === "dashed"
-                        ? "8 5"
-                        : !cross && value.lineStyle === "dotted"
-                          ? "2 4"
-                          : undefined
-                    }
-                  />
-                </svg>
-              </div>
-            );
+          {renderTechnicalOutputStyles({
+            definition,
+            english,
+            styleOutputs,
+            displayStyle: (id) => displayStyle(id, styles),
+            style
+          })}
+          {renderTechnicalDisplaySettings({
+            english,
+            display,
+            onChange: setDisplay,
+            crosshairOnly: !atr
           })}
         </fieldset>
+        {atr && (
+          <fieldset hidden={tab !== "visibility"} disabled={pending || !current}>
+            <legend>{text("Видимость", "Visibility")}</legend>
+            {renderTechnicalVisibilitySettings({
+              english,
+              visibility,
+              onChange: setVisibility,
+              ranges: visibilityRanges,
+              onRangesChange: setVisibilityRanges
+            })}
+          </fieldset>
+        )}
         {error && <p role="alert">{error}</p>}
         {!current && (
           <p role="alert">

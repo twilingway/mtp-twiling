@@ -8,7 +8,7 @@ import {
   indicatorLibraryFocusIndex
 } from "../../model/indicator-library.js";
 import type {
-  IndicatorLibraryCategory,
+  IndicatorLibraryScope,
   IndicatorLibraryEntry
 } from "../../model/indicator-library.js";
 import { Modal } from "./Modal.js";
@@ -31,7 +31,7 @@ export function IndicatorLibraryDialog<Id extends string>({
   activeIds,
   locale
 }: IndicatorLibraryDialogProps<Id>) {
-  const [category, setCategory] = useState<IndicatorLibraryCategory>("scripts");
+  const [category, setCategory] = useState<IndicatorLibraryScope>("all");
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLElement>(null);
@@ -111,6 +111,13 @@ export function IndicatorLibraryDialog<Id extends string>({
         </div>
         <div className="indicator-library-body">
           <nav className="indicator-library-sidebar" aria-label={text("sections")}>
+            <button
+              type="button"
+              aria-current={category === "all" ? "page" : undefined}
+              onClick={() => setCategory("all")}
+            >
+              {text("all")}
+            </button>
             <button
               type="button"
               aria-current={category === "scripts" ? "page" : undefined}

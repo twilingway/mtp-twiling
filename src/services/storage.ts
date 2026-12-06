@@ -290,6 +290,9 @@ export async function createBackup(
         point: image.point,
         width: image.width,
         ...(image.lock !== undefined ? { lock: image.lock } : {}),
+        ...(image.globalLockExempt !== undefined
+          ? { globalLockExempt: image.globalLockExempt }
+          : {}),
         ...(image.visible !== undefined ? { visible: image.visible } : {}),
         ...(image.zOrder !== undefined ? { zOrder: image.zOrder } : {}),
         data: toBase64(await image.blob.arrayBuffer())
@@ -357,6 +360,7 @@ export async function importBackup(
     point: image.point,
     width: image.width,
     ...(image.lock !== undefined ? { lock: image.lock } : {}),
+    ...(image.globalLockExempt !== undefined ? { globalLockExempt: image.globalLockExempt } : {}),
     ...(image.visible !== undefined ? { visible: image.visible } : {}),
     ...(image.zOrder !== undefined ? { zOrder: image.zOrder } : {}),
     blob: new Blob([fromBase64(image.data)], { type: image.type })

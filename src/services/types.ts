@@ -274,7 +274,7 @@ export function imageAsset(value: unknown): ImageAsset | undefined {
   };
   if (typeof raw.syncId === "string") image.syncId = raw.syncId;
   for (const key of ["createdAt", "zOrder"] as const) if (finite(raw[key])) image[key] = raw[key];
-  for (const key of ["lock", "visible"] as const)
+  for (const key of ["lock", "globalLockExempt", "visible"] as const)
     if (typeof raw[key] === "boolean") image[key] = raw[key];
   return image;
 }

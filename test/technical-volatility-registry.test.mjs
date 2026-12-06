@@ -1,3 +1,4 @@
+import { legacyAtrModel } from "./technical-volume-registration-fixture.mjs";
 import {
   EXPECTED_COMPUTED_COUNT,
   EXPECTED_TECHNICAL_COUNT
@@ -29,7 +30,7 @@ function load(name) {
   );
   return module.exports;
 }
-const core = load("model/technical-indicators/index.js"),
+const core = legacyAtrModel(load("model/technical-indicators/index.js")),
   make = core.createTechnicalIndicatorInstance;
 const catalog = load("model/technical-indicators/catalog.js");
 const { validateBackup } = load("model/backup-format.js");

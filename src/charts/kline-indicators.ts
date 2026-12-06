@@ -6,6 +6,9 @@ import { activeMtpPeriods } from "../model/mtp.js";
 import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
 import { volumeAverageSettings, volumeSma } from "../model/volume-average.js";
 import { initializeKlineHollowCandles } from "./kline-hollow-candles.js";
+import { orderedLegacyIndicators, legacyIndicatorZLevel } from "../model/indicator-order.js";
+import type { MtpKey } from "../model/types.js";
+import { KLINE_MTP_LAYER_NAMES } from "./kline-drawing-indicators.js";
 
 /** Flags/styles are fixed for the adapter's lifetime by chartRenderConfigKey. */
 export function initializeKlineIndicators(
@@ -25,7 +28,7 @@ export function initializeKlineIndicators(
       {
         name,
         calcParams: [period],
-        zLevel: -1,
+        zLevel: settings.indicatorOrder ? legacyIndicatorZLevel(settings, key) : -1,
         styles: {
           lines: [
             {
@@ -48,6 +51,7 @@ export function initializeKlineIndicators(
     chart.createIndicator(
       {
         name: "VOL",
+        ...(settings.indicatorOrder ? { zLevel: legacyIndicatorZLevel(settings, "volume") } : {}),
         calcParams: average.enabled ? [average.period] : [],
         styles: {
           lines: [
@@ -80,7 +84,27 @@ export function initializeKlineIndicators(
       }
     );
   }
-  if (activeMtpPeriods(indicators).length)
+  if (settings.indicatorOrder) {
+    for (const key of orderedLegacyIndicators(settings)) {
+      if (
+        !key.startsWith("mtp") ||
+        !(indicators.mtpAll ? key === "mtpAll" : key !== "mtpAll" && indicators[key])
+      )
+        continue;
+      chart.createIndicator(
+        {
+          name: KLINE_MTP_LAYER_NAMES[key as MtpKey],
+          zLevel: legacyIndicatorZLevel(settings, key)
+        },
+        true,
+        { id: "candle_pane" }
+      );
+    }
+  } else if (activeMtpPeriods(indicators).length)
     chart.createIndicator("MTP_PERSONAL", true, { id: "candle_pane" });
-  chart.createIndicator("DRAWINGS_PERSONAL", true, { id: "candle_pane" });
+  chart.createIndicator(
+    settings.indicatorOrder ? { name: "DRAWINGS_PERSONAL", zLevel: -1000 } : "DRAWINGS_PERSONAL",
+    true,
+    { id: "candle_pane" }
+  );
 }

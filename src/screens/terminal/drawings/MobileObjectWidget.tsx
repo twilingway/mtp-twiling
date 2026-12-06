@@ -8,6 +8,7 @@ import {
 } from "react";
 import { t } from "../../../i18n/messages.js";
 import { drawingStyle, TOOL_NAMES } from "../../../model/drawing-model.js";
+import { drawingObjectLocked } from "../../../model/drawing-lock.js";
 import { isAnnotationTool } from "../../../model/drawing-annotation.js";
 import type { DrawingSettings, PixelPoint } from "../../../model/types.js";
 import { useTerminal } from "../context.js";
@@ -145,8 +146,10 @@ export function MobileObjectWidget({ mobile = false }: { mobile?: boolean } = {}
       : "";
   const style = drawing ? drawingStyle(drawing) : null;
   const annotation = drawing && isAnnotationTool(drawing.name);
-  const globalLock = state.preferences.chartSettings.drawingTools?.drawingsLocked === true;
-  const locked = globalLock || !!(drawing?.lock ?? (object.kind === "image" && object.image.lock));
+  const locked = drawingObjectLocked(
+    drawing ?? (object.kind === "image" ? object.image : undefined),
+    state.preferences.chartSettings
+  );
   const run = (action: Promise<void>) =>
     void action.catch((error: unknown) =>
       controller.notify(
@@ -330,13 +333,7 @@ export function MobileObjectWidget({ mobile = false }: { mobile?: boolean } = {}
         )}
         <button
           type="button"
-          aria-label={t(
-            globalLock
-              ? "Разблокировать объекты рисования"
-              : locked
-                ? "Разблокировать объект"
-                : "Заблокировать объект"
-          )}
+          aria-label={t(locked ? "Разблокировать объект" : "Заблокировать объект")}
           aria-pressed={locked}
           onClick={() => run(toggleToolbarLock(controller))}
         >

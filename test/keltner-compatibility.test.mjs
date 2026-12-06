@@ -1,9 +1,10 @@
+import { legacyAtrModel } from "./technical-volume-registration-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  core,
+  core as expandedCore,
   load,
   createSourceLoader,
   gitSource,
@@ -17,6 +18,8 @@ import { contractHash, FROZEN42_SHA256 } from "./technical-state-oscillator-fixt
 import { numeric42Witness } from "./ta-render-contract-fixture.mjs";
 const oldLoad = createSourceLoader({}, (relative) => gitSource(BASE, relative)),
   old = oldLoad("model/technical-indicators/index.js");
+
+const core = legacyAtrModel(expandedCore);
 
 test("independent git-show preserves exact old50 definition/default/custom style/history/result/profile/JSON/Drive witness", async () => {
   assert.equal(old.technicalIndicatorDefinitions.length, 50);

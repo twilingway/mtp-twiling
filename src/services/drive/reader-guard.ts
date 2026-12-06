@@ -67,7 +67,10 @@ export function assertReadableDrivePayload(value: unknown): Backup {
         "pane",
         "visible",
         "order",
-        "styles"
+        "styles",
+        "display",
+        "visibility",
+        "visibilityRanges"
       ]);
       const definition =
         typeof instance.definitionId === "string"
@@ -91,7 +94,27 @@ export function assertReadableDrivePayload(value: unknown): Backup {
       );
       if (isRecord(instance.styles))
         for (const style of Object.values(instance.styles))
-          exact(style, ["color", "width", "visible", "opacity", "lineStyle"]);
+          exact(style, [
+            "color",
+            "width",
+            "visible",
+            "opacity",
+            "lineStyle",
+            "plotStyle",
+            "priceLine"
+          ]);
+      exact(instance.display, [
+        "precision",
+        "priceScaleLabels",
+        "statusLineValues",
+        "statusLineInputs",
+        "crosshairValues"
+      ]);
+      const intervalUnits = ["seconds", "minutes", "hours", "days", "weeks", "months", "ranges"];
+      exact(instance.visibility, intervalUnits);
+      exact(instance.visibilityRanges, intervalUnits);
+      if (isRecord(instance.visibilityRanges))
+        for (const range of Object.values(instance.visibilityRanges)) exact(range, ["min", "max"]);
     }
   const projected = sanitizeDriveBackup(value);
   assertNoDiscardedFields(value, projected);

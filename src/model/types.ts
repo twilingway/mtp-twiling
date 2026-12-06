@@ -107,6 +107,7 @@ export type IndicatorFlags = Record<Exclude<IndicatorKey, "mtpAll">, boolean> & 
 };
 export interface IndicatorStyle {
   opacity?: number;
+  crosshairValues?: boolean;
   color: string;
   width: number;
 }
@@ -253,6 +254,7 @@ export interface DrawingBase {
   title?: string;
   visible?: boolean;
   lock?: boolean;
+  globalLockExempt?: boolean;
   layer?: "front" | "back";
   visibility?: DrawingVisibility;
 }
@@ -362,6 +364,7 @@ export interface ChartSettings {
   theme?: "dark" | "light";
   drawingTools?: DrawingToolbarSettings;
   removedIndicators?: IndicatorKey[];
+  indicatorOrder?: IndicatorKey[];
   showCandleCountdown?: boolean;
   bodyVisible?: boolean;
   wickUpColor?: string;
@@ -435,6 +438,7 @@ export interface ImageAsset {
   createdAt?: number;
   zOrder?: number;
   lock?: boolean;
+  globalLockExempt?: boolean;
   visible?: boolean;
 }
 export interface HistoryRecord {
@@ -448,6 +452,7 @@ export interface HistoryRecord {
 }
 export interface BackupImage {
   lock?: boolean;
+  globalLockExempt?: boolean;
   visible?: boolean;
   zOrder?: number;
   id?: string;

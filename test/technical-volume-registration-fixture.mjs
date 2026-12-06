@@ -74,9 +74,12 @@ export const candles = (prices, volumes) =>
 export const calculate = (id, bars, params = {}) =>
   core.calculateTechnicalIndicator(core.createTechnicalIndicatorInstance(id, id, { params }), bars);
 export function legacyContract(model) {
-  const definitions = model.technicalIndicatorDefinitions.slice(0, 35);
+  // Keep the historical numeric contract independent of the separately tested ATR UI extension.
+  const definitions = model.technicalIndicatorDefinitions.slice(0, 35).map(legacyAtrDefinition);
   const instances = definitions.map((definition, order) =>
-    model.createTechnicalIndicatorInstance(definition.id, `legacy-${definition.id}`, { order })
+    legacyAtrInstance(
+      model.createTechnicalIndicatorInstance(definition.id, `legacy-${definition.id}`, { order })
+    )
   );
   const regular = Array.from({ length: 40 }, (_, i) =>
     candle(10 + (i % 7), i % 6, 12 + (i % 7), 8 + (i % 7), i)
@@ -99,5 +102,36 @@ export function legacyContract(model) {
         })
       )
     )
+  };
+}
+
+export function legacyAtrDefinition(definition) {
+  return definition.id === "atr"
+    ? {
+        ...definition,
+        parameters: definition.parameters.filter(
+          (parameter) =>
+            !["smoothing", "timeframe", "waitForTimeframeCloses"].includes(parameter.key)
+        )
+      }
+    : definition;
+}
+export function legacyAtrInstance(instance) {
+  if (instance.definitionId !== "atr") return instance;
+  const legacy = structuredClone(instance);
+  delete legacy.params.smoothing;
+  delete legacy.params.timeframe;
+  delete legacy.params.waitForTimeframeCloses;
+  delete legacy.display;
+  return legacy;
+}
+
+/** Only the intentional new ATR preference fields differ; every historical numerical function remains real. */
+export function legacyAtrModel(model) {
+  return {
+    ...model,
+    technicalIndicatorDefinitions: model.technicalIndicatorDefinitions.map(legacyAtrDefinition),
+    createTechnicalIndicatorInstance: (...args) =>
+      legacyAtrInstance(model.createTechnicalIndicatorInstance(...args))
   };
 }

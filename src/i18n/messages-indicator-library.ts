@@ -4,6 +4,7 @@ const labels = {
   title: ["Индикаторы", "Indicators"],
   search: ["Поиск индикаторов", "Search indicators"],
   sections: ["Разделы библиотеки", "Library sections"],
+  all: ["Все индикаторы", "All indicators"],
   scripts: ["Мои скрипты", "My scripts"],
   builtIn: ["Встроенные", "Built-in"],
   technicals: ["Теханализ", "Technicals"],

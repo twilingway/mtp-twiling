@@ -145,6 +145,8 @@ test("actual price/lower legend rows use the same O1 status helper and clear sta
           createContext: (defaultValue) => ({ defaultValue }),
           useContext: (context) => context.defaultValue,
           useLayoutEffect: () => {},
+          useId: () => "study-widget-menu",
+          useCallback: (callback) => callback,
           useState: (value) => [value, () => {}],
           useRef: (v) => ({ current: v })
         },
@@ -155,6 +157,12 @@ test("actual price/lower legend rows use the same O1 status helper and clear sta
         },
         "screens/terminal/useIndicatorMenuAction.js": {
           useIndicatorMenuAction: () => ({ pending: false, run: () => {} })
+        },
+        "screens/terminal/IndicatorCrosshairValues.js": {
+          TechnicalIndicatorCrosshairValues: () => null
+        },
+        "screens/terminal/use-mobile-layout.js": {
+          useMobileLayout: () => false
         }
       })("screens/terminal/TechnicalIndicatorPanels.js");
       const expand = (n) => {

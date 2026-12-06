@@ -14,6 +14,7 @@ import { stateOscillatorDefinitions } from "./state-oscillator-definitions.js";
 import { trendPriceDefinitions } from "./trend-price-definitions.js";
 import { channelPriceDefinitions } from "./channel-average-definitions.js";
 import { keltnerDefinition } from "./keltner-definition.js";
+import { INTERVALS } from "../intervals/registry.js";
 
 const reference = (name: string) =>
   `https://www.tradingview.com/pine-script-reference/v6/#fun_ta.${name}`;
@@ -162,7 +163,22 @@ export const technicalIndicatorDefinitions: readonly TechnicalIndicatorDefinitio
     "Average True Range",
     "ATR",
     "pane",
-    [length("length", 14)],
+    [
+      length("length", 14),
+      {
+        key: "smoothing",
+        type: "choice",
+        defaultValue: "RMA",
+        choices: ["RMA", "SMA", "EMA", "WMA"]
+      },
+      {
+        key: "timeframe",
+        type: "choice",
+        defaultValue: "chart",
+        choices: ["chart", ...INTERVALS.map((interval) => interval.id)]
+      },
+      { key: "waitForTimeframeCloses", type: "boolean", defaultValue: true }
+    ],
     [line("value", "ATR", "#b71c1c")],
     [reference("atr"), reference("tr"), reference("rma")]
   ),

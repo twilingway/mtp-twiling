@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createSourceLoader } from "./technical-volume-registration-fixture.mjs";
+import { createSourceLoader, legacyAtrModel } from "./technical-volume-registration-fixture.mjs";
 import { bars, backup } from "./keltner-fixture.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url)),
   base = "8306dd61c17ec2191c9c3a25ec95b4f8e760f695",
@@ -14,7 +14,7 @@ const current = createSourceLoader(),
   old = createSourceLoader({}, (relative) =>
     git("show", `${base}:src/${relative}`).toString("utf8")
   );
-const core = current("model/technical-indicators/index.js"),
+const core = legacyAtrModel(current("model/technical-indicators/index.js")),
   previous = old("model/technical-indicators/index.js");
 test("old51 actual Git definitions/default/custom numeric+history+style+layout/JSON remain exact", () => {
   assert.deepEqual(

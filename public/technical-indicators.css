@@ -59,6 +59,79 @@
 .technical-indicator-row[draggable="true"] {
   cursor: grab;
 }
+.indicator-crosshair-values {
+  display: inline-flex;
+  gap: 7px;
+  min-width: 0;
+  max-width: min(45vw, 600px);
+  overflow: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+}
+.indicator-crosshair-values > span {
+  flex: 0 0 auto;
+}
+.indicator-crosshair-tooltip-host {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+}
+.indicator-crosshair-tooltip {
+  position: absolute;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 260px;
+  border: 1px solid;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 20px;
+  box-shadow: 0 3px 14px #0005;
+  pointer-events: auto;
+}
+.indicator-tooltip-time {
+  opacity: 0.7;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.indicator-crosshair-tooltip section + section {
+  margin-top: 6px;
+}
+.indicator-crosshair-tooltip dl {
+  margin: 0;
+}
+.indicator-crosshair-tooltip dl > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+.indicator-crosshair-tooltip dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.indicator-crosshair-tooltip dd {
+  margin: 0;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.indicator-crosshair-tooltip[data-compact] {
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.indicator-crosshair-tooltip[data-compact] :is(section, dl) {
+  display: flex;
+  gap: 8px;
+}
+.indicator-crosshair-tooltip[data-compact] dt {
+  display: none;
+}
 .technical-indicator-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -170,6 +243,32 @@
   margin: 12px 0;
   padding: 8px 0;
 }
+.technical-settings fieldset[hidden] {
+  display: none;
+}
+.technical-settings-tabs {
+  display: flex;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.technical-settings-tabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--text);
+  padding: 10px 4px;
+}
+.technical-settings-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--text);
+}
+.technical-visibility-range {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) repeat(2, minmax(90px, 1fr));
+  gap: 12px;
+}
+.technical-visibility-range input[type="number"] {
+  width: 75px;
+}
 .technical-settings label {
   display: flex;
   align-items: center;
@@ -210,6 +309,70 @@
   justify-content: flex-end;
   gap: 8px;
 }
+.indicator-widget {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 4px;
+}
+.technical-collapsed-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-end: 10px;
+}
+.indicator-widget .technical-indicator-title {
+  flex: 0 1 auto;
+  min-width: 45px;
+  max-width: 180px;
+}
+.indicator-widget-actions,
+.technical-row-actions.indicator-widget-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  visibility: visible;
+}
+.indicator-widget-actions button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+}
+.indicator-widget-actions button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--surface-hover);
+}
+.indicator-widget-actions svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.indicator-widget > .indicator-crosshair-values {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.technical-pane-row-list:has(.indicator-widget) {
+  max-width: calc(100% - 150px);
+}
+.technical-indicator-rows:has(.indicator-widget) {
+  width: max-content;
+  max-width: 100%;
+}
+.legend-row.indicator-widget {
+  height: auto;
+  min-height: 24px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--chart-background, #000) 65%, transparent);
+}
 @media (pointer: coarse) {
   .technical-row-actions {
     visibility: visible;
@@ -220,6 +383,27 @@
   }
   .technical-pane-row-list {
     max-width: calc(100% - 101px);
+  }
+  .indicator-widget-actions button,
+  .technical-indicator-rows .indicator-widget-actions button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .indicator-widget-actions button:nth-child(2),
+  .indicator-widget-actions button:nth-child(3) {
+    display: none;
+  }
+  .technical-pane-row-list:has(.indicator-widget) {
+    max-width: calc(100% - 12px);
+    padding-bottom: 42px;
+  }
+  .technical-pane-legend:has(.indicator-widget) > .technical-pane-actions {
+    inset-block-start: auto;
+    inset-block-end: 0;
+  }
+  .technical-pane-actions button {
+    min-width: 40px;
+    min-height: 40px;
   }
 }
 @media (max-width: 600px) {

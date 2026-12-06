@@ -251,6 +251,8 @@ function panelFixture(instances) {
     },
     "screens/terminal/DrawingToolbarMenu.tsx": { DrawingToolbarMenu() {} },
     "screens/terminal/SupplementalStudyStatus.tsx": { SupplementalStudyStatus() {} },
+    "screens/terminal/IndicatorCrosshairValues.tsx": { TechnicalIndicatorCrosshairValues() {} },
+    "screens/terminal/use-mobile-layout.ts": { useMobileLayout: () => false },
     "screens/terminal/use-technical-pane-focus.ts": { useTechnicalPaneFocus() {} },
     "screens/terminal/useIndicatorMenuAction.ts": {
       useIndicatorMenuAction: () => ({ pending, run: (fn) => fn() })
@@ -268,12 +270,16 @@ function panelFixture(instances) {
       (node) => node.props["data-technical-pane"]
     );
     const [list, commands] = panes[0].props.children;
+    const expand = (value) => {
+      if (Array.isArray(value)) return value.map(expand);
+      if (!value?.props) return value;
+      if (value.props.sections) return value;
+      if (typeof value.type === "function") return expand(value.type(value.props));
+      return { ...value, props: { ...value.props, children: expand(value.props.children) } };
+    };
     return {
       count: panes.length,
-      rows:
-        list && typeof list.props.children.type === "function"
-          ? list.props.children.type(list.props.children.props)
-          : list?.props.children,
+      rows: expand(list?.props.children),
       commands: commands.type(commands.props)
     };
   };
@@ -291,9 +297,10 @@ test("pending pane commands remain focusable and ignore repeat activation", asyn
   fixture.setPending(true);
   const { commands } = fixture.render();
   const buttons = findUi(commands, (node) => node.type === "button");
-  assert.equal(buttons.length, 3);
+  assert.equal(buttons.length, 4);
   assert.ok(buttons.every(({ props }) => !props.disabled && props["aria-disabled"] === true));
-  const [collapse, maximize, menu] = buttons;
+  const [remove, collapse, maximize, menu] = buttons;
+  remove.props.onClick();
   collapse.props.onClick();
   maximize.props.onClick();
   menu.props.onClick({ currentTarget: {} });
@@ -306,14 +313,20 @@ test("pending pane commands remain focusable and ignore repeat activation", asyn
   assert.equal(findUi(fixture.render().commands, (node) => node.props.sections).length, 0);
 
   fixture.setPending(false);
-  const [ready] = findUi(fixture.render().commands, (node) => node.type === "button");
+  const [ready] = findUi(
+    fixture.render().commands,
+    (node) => node.props["aria-expanded"] !== undefined && node.props["aria-haspopup"] !== "menu"
+  );
   ready.props.onClick();
   await new Promise((resolve) => setImmediate(resolve));
-  const [collapsed] = findUi(fixture.render().commands, (node) => node.type === "button");
+  const [collapsed] = findUi(
+    fixture.render().commands,
+    (node) => node.props["aria-expanded"] !== undefined && node.props["aria-haspopup"] !== "menu"
+  );
   assert.equal(collapsed.props["aria-expanded"], false);
 });
 
-test("a single study has one pane command group, no duplicate removal, and a keyboard menu", () => {
+test("a single study has its own widget removal, one pane command group, and a keyboard menu", () => {
   const fixture = panelFixture(shared().slice(1));
   const { commands, rows } = fixture.render();
   assert.equal(
@@ -321,7 +334,7 @@ test("a single study has one pane command group, no duplicate removal, and a key
     1
   );
   assert.equal(findUi(rows, (node) => node.props.draggable === true).length, 0);
-  assert.equal(findUi(rows, (node) => node.props.title === "Удалить индикатор").length, 0);
+  assert.equal(findUi(rows, (node) => node.props.title === "Удалить индикатор").length, 1);
   const [trigger] = findUi(commands, (node) => node.props["aria-haspopup"] === "menu");
   let prevented = false;
   trigger.props.onKeyDown({
@@ -344,8 +357,11 @@ test("shared-pane rows retain study-only controls and reorder without drag", asy
   const { rows } = fixture.render();
   assert.equal(findUi(rows, (node) => node.props.title === "Удалить индикатор").length, 2);
   assert.equal(findUi(rows, (node) => node.props.title === "Скрыть").length, 2);
-  const [up] = findUi(rows, (node) => node.props.title === "Выше в панели");
-  up.props.onClick();
+  const triggers = findUi(rows, (node) => node.props.title === "Управление индикатором");
+  triggers[1].props.onClick({ currentTarget: {} });
+  const [menu] = findUi(fixture.render().rows, (node) => node.props.sections);
+  const order = menu.props.sections[0].items.find(({ id }) => id === "order");
+  order.children[0].items.find(({ id }) => id === "layer-backward").action();
   await new Promise((resolve) => setImmediate(resolve));
   const next = fixture.c.getSnapshot().preferences;
   const group = model

@@ -79,6 +79,19 @@ export function lightweightLegacy(
     );
   };
   return {
+    orderEntries() {
+      return [
+        { key: "volume" as const, series: volume },
+        ...(volumeLine ? [{ key: "volume" as const, series: volumeLine }] : []),
+        { key: "ma" as const, series: sma },
+        { key: "ema" as const, series: ema }
+      ];
+    },
+    valueAt(this: void, key: "ma" | "ema" | "volumeAverage", index: number): number | null {
+      const owner = key === "ma" ? sma : key === "ema" ? ema : volumeLine;
+      const sample = owner?.dataByIndex(index);
+      return sample && "value" in sample && Number.isFinite(sample.value) ? sample.value : null;
+    },
     setPriceFormat(format: PriceFormat) {
       // These series precede candles and can supply the right-axis formatter even when empty.
       sma.applyOptions({ priceFormat: format });

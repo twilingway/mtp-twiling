@@ -145,6 +145,8 @@ export const EXPECTED_PRE_EXPANSION_DRIVE_PARAMETER_KEYS = Object.freeze(
 );
 export const EXPECTED_DRIVE_PARAMETER_KEYS = Object.freeze([
   ...EXPECTED_PRE_EXPANSION_DRIVE_PARAMETER_KEYS,
+  "smoothing",
+  "waitForTimeframeCloses",
   ..."anchor intradayOnly bandMode band1 bandMultiplier1 band2 bandMultiplier2 band3 bandMultiplier3 conversionLength baseLength spanBLength displacement jawLength teethLength lipsLength jawOffset teethOffset lipsOffset erLength ma1Average ma1Source ma1Length ma2Average ma2Source ma2Length ma3Average ma3Source ma3Length ma4Average ma4Source ma4Length displayOffset percent stopLength left right minimumDistance maximumDistance showHiddenBullish showHiddenBearish kLength slowing overbought oversold group radius pivotLegs deviationPercent highLeft highRight lowLeft lowRight firstLength secondLength dLength priceLength streakLength rankLength centered closePartially maxGaps limitTrail maxTrailBars showSessionNames showOpenClose showTickRange showAverage session1Enabled session1Name session1Start session1End session1TimeZone session2Enabled session2Name session2Start session2End session2TimeZone session3Enabled session3Name session3Start session3End session3TimeZone useUpperDeviation upperDeviation useLowerDeviation lowerDeviation sumLength firstSignalLength secondSignalLength mode".split(
     " "
   ),

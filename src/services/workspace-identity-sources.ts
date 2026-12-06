@@ -337,6 +337,7 @@ export async function readWorkspaceSource(
           point: image.point,
           width: image.width,
           lock: image.lock,
+          globalLockExempt: image.globalLockExempt,
           visible: image.visible,
           zOrder: image.zOrder,
           data: toBase64(await image.blob.arrayBuffer())

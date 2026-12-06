@@ -1,4 +1,5 @@
 import type { NumericSeries } from "./types.js";
+import { TECHNICAL_PLOT_STYLES } from "./display.js";
 import type {
   CompiledPresentation,
   CompiledPresentationPlot,
@@ -27,6 +28,7 @@ function validColor(policy: PlotColorPolicy): boolean {
   return ["macd-sign-change-v1", "ao-change-v1", "bbp-sign-v1"].includes(policy.id);
 }
 function validGeometry(geometry: PlotGeometry): boolean {
+  if (geometry.kind === "plot-style") return TECHNICAL_PLOT_STYLES.includes(geometry.style);
   if (geometry.kind === "line") return geometry.gaps === "legacy" || geometry.gaps === "break";
   if (geometry.kind === "columns") return geometry.base === 0;
   if (geometry.kind === "candles") {
@@ -173,14 +175,18 @@ export function compilePresentation(
           size(custom.width) &&
           typeof custom.visible === "boolean" &&
           (custom.opacity === undefined || opacity(custom.opacity)) &&
+          (custom.plotStyle === undefined || TECHNICAL_PLOT_STYLES.includes(custom.plotStyle)) &&
+          (custom.priceLine === undefined || typeof custom.priceLine === "boolean") &&
           (custom.lineStyle === undefined ||
             ["solid", "dashed", "dotted"].includes(custom.lineStyle)),
         "legacy output style"
       );
     const width = custom?.width ?? plot.width;
     assert(size(width), "resolved plot width");
-    let geometry: PlotGeometry = { ...plot.geometry };
-    if (plot.geometry.kind === "cross" || plot.geometry.kind === "marker") {
+    let geometry: PlotGeometry = custom?.plotStyle
+      ? { kind: "plot-style", style: custom.plotStyle }
+      : { ...plot.geometry };
+    if (!custom?.plotStyle && (plot.geometry.kind === "cross" || plot.geometry.kind === "marker")) {
       const relativeSize = custom?.width ?? plot.geometry.size.value;
       assert(size(relativeSize), "resolved marker size");
       geometry = { ...plot.geometry, size: { unit: "pine-relative", value: relativeSize } };

@@ -96,6 +96,7 @@ const chartSettings: Shape = {
     "theme legendCollapsed mtpMenuCollapsed mtpAllHidden showCandleCountdown bodyVisible wickUpColor wickDownColor borderUpColor borderDownColor borderVisible wickVisible candlePaletteVersion grid upColor downColor background scaleFontSize showLegend priceLine lastPriceColor ohlcDisplay ohlcOnHold chartType"
   ),
   removedIndicators: [true],
+  indicatorOrder: [true],
   volumeAverage: scalars("enabled period"),
   drawingTools: {
     ...scalars(
@@ -105,7 +106,7 @@ const chartSettings: Shape = {
     lastTools: { $: true }
   },
   indicatorOptions: Object.fromEntries(
-    indicators.split(" ").map((key) => [key, scalars("opacity color width")])
+    indicators.split(" ").map((key) => [key, scalars("opacity color width crosshairValues")])
   ),
   drawingTemplates: { $: { settings: drawingSettings, visibility } },
   priceAxisLabels: { light: priceAxisLabelPalette, dark: priceAxisLabelPalette },
@@ -125,7 +126,12 @@ const backupShape: Shape = {
         ...scalars("schemaVersion id definitionId visible order"),
         params: technicalParams,
         pane: scalars("kind id"),
-        styles: { $: scalars("color width visible opacity lineStyle") }
+        styles: { $: scalars("color width visible opacity lineStyle plotStyle priceLine") },
+        display: scalars(
+          "precision priceScaleLabels statusLineValues statusLineInputs crosshairValues"
+        ),
+        visibility: scalars("seconds minutes hours days weeks months ranges"),
+        visibilityRanges: { $: scalars("min max") }
       }
     ],
     technicalPaneLayout: [scalars("paneId heightRatio collapsed")],
@@ -152,7 +158,7 @@ const backupShape: Shape = {
       symbol: true,
       items: [
         {
-          ...scalars("id name title visible lock layer"),
+          ...scalars("id name title visible lock globalLockExempt layer"),
           points: [point],
           settings: drawingSettings,
           visibility
@@ -160,7 +166,9 @@ const backupShape: Shape = {
       ]
     }
   ],
-  images: [{ ...scalars("id symbol name type width data lock visible zOrder"), point }],
+  images: [
+    { ...scalars("id symbol name type width data lock globalLockExempt visible zOrder"), point }
+  ],
   views: [
     {
       key: true,

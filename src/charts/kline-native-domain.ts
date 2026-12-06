@@ -90,9 +90,11 @@ export function neutralKlinePrecision(
   for (const plan of activePlans)
     if (plan.paneId === paneId)
       precisions.push(
-        plan.policy === "native-price"
-          ? domain.pricePrecision
-          : klinePlotPrecision(plan.policy, paneId)
+        plan.outputs[0]?.precision !== undefined
+          ? plan.outputs[0].precision
+          : plan.policy === "native-price"
+            ? domain.pricePrecision
+            : klinePlotPrecision(plan.policy, paneId)
       );
   const native = chart.getIndicatorByPaneId(paneId) as Map<string, Indicator> | null;
   if (native && typeof native.entries === "function")

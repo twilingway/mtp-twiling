@@ -7,6 +7,7 @@ import type { Drawing, ImageAsset, IndicatorKey } from "../../../model/types.js"
 import type { ContextTarget } from "../state.js";
 import { INDICATOR_NAMES, PERIOD_LABELS } from "../state.js";
 import { TOOL_NAMES } from "../../../model/drawing-model.js";
+import { drawingObjectLocked, toggledDrawingLock } from "../../../model/drawing-lock.js";
 import { indicatorShown } from "../../../model/indicator-legend.js";
 import { useTerminal } from "../context.js";
 import { VisibilityIcon, LockIcon, DeleteIcon } from "../VisibilityIcon.js";
@@ -74,7 +75,8 @@ export function ObjectTree({ onClose }: { onClose?: (() => void) | undefined } =
       </button>
     );
   const actions = (item: Drawing | ImageAsset) => {
-    const save = (patch: { lock?: boolean; visible?: boolean }) =>
+    const locked = drawingObjectLocked(item, state.preferences.chartSettings);
+    const save = (patch: { lock?: boolean; globalLockExempt?: boolean; visible?: boolean }) =>
       run(
         "blob" in item
           ? controller.saveImage({ ...item, ...patch })
@@ -84,12 +86,12 @@ export function ObjectTree({ onClose }: { onClose?: (() => void) | undefined } =
       <>
         <button
           data-object-action="lock"
-          title={item.lock ? t("Разблокировать") : t("Заблокировать")}
-          aria-label={item.lock ? t("Разблокировать") : t("Заблокировать")}
-          aria-pressed={!!item.lock}
-          onClick={() => save({ lock: !item.lock })}
+          title={locked ? t("Разблокировать") : t("Заблокировать")}
+          aria-label={locked ? t("Разблокировать") : t("Заблокировать")}
+          aria-pressed={locked}
+          onClick={() => save(toggledDrawingLock(item, state.preferences.chartSettings))}
         >
-          <LockIcon locked={!!item.lock} />
+          <LockIcon locked={locked} />
         </button>
         <button
           data-object-action="visibility"

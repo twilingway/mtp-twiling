@@ -14,7 +14,7 @@ const row = (uid, price = 10) => ({
 });
 const fixture = () => ({
   owner: "profile", ready: true, authenticated: true, status: "connected", name: "Name",
-  preferences: { symbol: "A", instrumentUid: "A", timeframe: "1d", rightPanelCollapsed: false },
+  preferences: { symbol: "A", instrumentUid: "A", timeframe: "1d", rightPanelCollapsed: false, chartSettings: {} },
   rows: [row("A"), row("B")], pricesDirection: new Map(), candles: [], dialog: null
 });
 

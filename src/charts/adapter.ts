@@ -14,6 +14,7 @@ export { logicalForTime, timeForLogical } from "../model/intervals/projected-tim
 import type { DisplayPreferences } from "../i18n/preferences.js";
 import { chartPriceFormat } from "./price-format.js";
 import type { PriceMetadata } from "./price-format.js";
+import type { IndicatorCrosshairValue } from "../model/indicator-crosshair-values.js";
 import type { CandleCountdownLabel } from "./last-price-label.js";
 import type { DrawingAxisLabels } from "./drawing-axis-labels.js";
 export type { DrawingAxisLabels } from "./drawing-axis-labels.js";
@@ -74,6 +75,8 @@ export interface ChartAdapter {
     layout?: readonly TechnicalPanePreference[]
   ): void;
   technicalPaneMetrics?(): readonly TechnicalPaneMetric[];
+  getTechnicalIndicatorValues?(timestamp: number): readonly IndicatorCrosshairValue[];
+  getLegacyIndicatorValues?(timestamp: number): readonly IndicatorCrosshairValue[];
   setTechnicalPaneFocus?(focus: TechnicalPaneFocus | null): void;
   /** Global X-axis location can differ from the price-pane bottom. */
   timeAxisTop?(): number;

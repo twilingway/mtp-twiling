@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { createSourceLoader, candle, candles } from "./technical-volume-registration-fixture.mjs";
+import {
+  createSourceLoader,
+  candle,
+  candles,
+  legacyAtrDefinition,
+  legacyAtrInstance
+} from "./technical-volume-registration-fixture.mjs";
 export { createSourceLoader, candle, candles };
 export const load = createSourceLoader();
 export const core = load("model/technical-indicators/index.js");
@@ -62,9 +68,10 @@ export const customInstance = (id, order) =>
 // Independently recorded through read-only `git show 5d569c3:src/...` before registry edits.
 export const FROZEN42_SHA256 = "610fd4c860f6ccc49bc80c7f1f29651a5983d75ce2630ff565f5ed81823afc0a";
 export function frozen42Contract(model) {
-  const definitions = model.technicalIndicatorDefinitions.slice(0, 42);
+  // Normalize only the explicitly extended ATR fields; retain every legacy result and hash.
+  const definitions = model.technicalIndicatorDefinitions.slice(0, 42).map(legacyAtrDefinition);
   const instances = definitions.map((d, order) =>
-    model.createTechnicalIndicatorInstance(d.id, `frozen-${d.id}`, { order })
+    legacyAtrInstance(model.createTechnicalIndicatorInstance(d.id, `frozen-${d.id}`, { order }))
   );
   const ordinary = Array.from({ length: 64 }, (_, i) =>
     candle(10 + (i % 7), i % 6, 12 + (i % 7), 8 + (i % 7), i)
