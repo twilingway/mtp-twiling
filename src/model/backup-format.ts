@@ -16,6 +16,7 @@ import { isDrawingToolbarSettings } from "./drawing-toolbar.js";
 import { isNativeIntervalId } from "./intervals/registry.js";
 import { isIntervalFavorites } from "./intervals/favorites.js";
 import { isIndicatorPaneLayout } from "./indicator-layout.js";
+import { isLegacyIndicatorOrder } from "./indicator-order.js";
 import { isWatchlistFlags, isWatchlistFlagFilter } from "./watchlist-flags.js";
 import { isWatchlistSections, validWatchlistSectionsField } from "./watchlist-sections.js";
 import { isTechnicalIndicatorInstanceList } from "./technical-indicators/instances.js";
@@ -180,6 +181,7 @@ export function isBackupDrawing(value: unknown): value is BackupDrawing {
       title: string,
       visible: boolean,
       lock: boolean,
+      globalLockExempt: boolean,
       layer: member(["front", "back"]),
       visibility: isDrawingVisibility
     })
@@ -197,7 +199,7 @@ function isIndicatorOptions(value: unknown): boolean {
         isRecord(style) &&
         color(style.color) &&
         numberBetween(1, 5)(style.width) &&
-        fields(style, { opacity: numberBetween(0, 1) })
+        fields(style, { opacity: numberBetween(0, 1), crosshairValues: boolean })
     )
   );
 }
@@ -253,6 +255,7 @@ export function isChartSettings(value: unknown): value is ChartSettings {
         Array.isArray(value) &&
         value.length <= 7 &&
         value.every(member(["ma", "ema", "volume", "mtp160", "mtp440", "mtp640", "mtpAll"])),
+      indicatorOrder: isLegacyIndicatorOrder,
       grid: boolean,
       upColor: color,
       downColor: color,
@@ -413,7 +416,14 @@ function isBackupImage(value: unknown): value is BackupImage {
     value.data.length <= 28 * 1024 * 1024 &&
     numberBetween(10, 2000)(value.width) &&
     isDrawingPoint(value.point) &&
-    fields(value, { id: string, name: string, lock: boolean, visible: boolean, zOrder: finite })
+    fields(value, {
+      id: string,
+      name: string,
+      lock: boolean,
+      globalLockExempt: boolean,
+      visible: boolean,
+      zOrder: finite
+    })
   );
 }
 function isBackupHistory(value: unknown): value is BackupHistory {

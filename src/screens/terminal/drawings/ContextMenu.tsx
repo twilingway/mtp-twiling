@@ -1,6 +1,7 @@
 import { t } from "../../../i18n/messages.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TOOL_NAMES } from "../../../model/drawing-model.js";
+import { drawingObjectLocked, toggledDrawingLock } from "../../../model/drawing-lock.js";
 import { indicatorShown } from "../../../model/indicator-legend.js";
 import type { Drawing, ImageAsset } from "../../../model/types.js";
 import { INDICATOR_NAMES } from "../state.js";
@@ -269,10 +270,19 @@ export function ContextMenu() {
           <button
             role="menuitem"
             onClick={() =>
-              act(() => run(controller.updateDrawing({ ...drawing, lock: !drawing.lock })))
+              act(() =>
+                run(
+                  controller.updateDrawing({
+                    ...drawing,
+                    ...toggledDrawingLock(drawing, state.preferences.chartSettings)
+                  })
+                )
+              )
             }
           >
-            {drawing.lock ? t("Разблокировать") : t("Заблокировать")}
+            {drawingObjectLocked(drawing, state.preferences.chartSettings)
+              ? t("Разблокировать")
+              : t("Заблокировать")}
           </button>
           <button
             role="menuitem"
@@ -302,9 +312,20 @@ export function ContextMenu() {
           <strong>{image.name}</strong>
           <button
             role="menuitem"
-            onClick={() => act(() => run(controller.saveImage({ ...image, lock: !image.lock })))}
+            onClick={() =>
+              act(() =>
+                run(
+                  controller.saveImage({
+                    ...image,
+                    ...toggledDrawingLock(image, state.preferences.chartSettings)
+                  })
+                )
+              )
+            }
           >
-            {image.lock ? t("Разблокировать") : t("Заблокировать")}
+            {drawingObjectLocked(image, state.preferences.chartSettings)
+              ? t("Разблокировать")
+              : t("Заблокировать")}
           </button>
           <button
             role="menuitem"

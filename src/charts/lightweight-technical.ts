@@ -1,3 +1,7 @@
+import {
+  lightweightTechnicalOutputOptions,
+  primitiveTechnicalPlot
+} from "./lightweight-technical-options.js";
 import { lightweightReferenceContext } from "./lightweight-reference-context.js";
 import { lightweightReferenceLevels } from "./lightweight-reference-levels.js";
 import { HistogramSeries, LineSeries } from "lightweight-charts";
@@ -6,7 +10,6 @@ import type {
   IPaneApi,
   IPriceLine,
   ISeriesApi,
-  AutoscaleInfoProvider,
   Time,
   UTCTimestamp
 } from "lightweight-charts";
@@ -173,62 +176,14 @@ export function lightweightTechnical(
       if (element) events.observe(element);
     }
   }
-  const primitivePlot = (output: TechnicalRenderOutput) =>
-    output.presentation?.precisionPolicy === "fixed-2" ||
-    output.presentation?.geometry.kind === "cross" ||
-    output.presentation?.geometry.kind === "range-bars" ||
-    output.presentation?.geometry.kind === "candles" ||
-    output.presentation?.geometry.kind === "marker" ||
-    (output.presentation?.geometry.kind === "line" &&
-      output.presentation.geometry.gaps === "break");
-  function outputOptions(output: TechnicalRenderOutput, fillCarrier = false) {
-    const policy = output.presentation?.precisionPolicy;
-    const original: AutoscaleInfoProvider = (original) =>
-      !disposed && alive() && output.style.visible ? original() : null;
-    const autoscaleInfoProvider =
-      policy === "fixed-2"
-        ? referenceContext.autoscale(
-            output.instanceId,
-            output.paneKey,
-            () => referenceContext.first(output.values, output.timestamps, false),
-            null,
-            original
-          )
-        : original;
-    return {
-      ...(policy === "fixed-2"
-        ? { priceFormat: { type: "price" as const, precision: 2, minMove: 0.01 } }
-        : policy === "compact-number" && output.paneKey !== "price"
-          ? { priceFormat: { type: "volume" as const, precision: 2, minMove: 0.01 } }
-          : (policy === "native-price" || policy === "compact-number") && primary
-            ? { priceFormat: primary().options().priceFormat }
-            : {}),
-      color: lineColor(output.style.color, output.style.opacity),
-      visible: output.style.visible || fillCarrier,
-      priceScaleId: "right",
-      lastValueVisible: false,
-      priceLineVisible: false,
-      ...(output.presentation ? { autoscaleInfoProvider } : {}),
-      ...(output.kind === "line"
-        ? {
-            lineWidth: output.style.width as 1 | 2 | 3 | 4,
-            crosshairMarkerVisible: false,
-            ...(output.presentation
-              ? {
-                  lineVisible: output.style.visible && !primitivePlot(output),
-                  pointMarkersVisible: false,
-                  lastPriceAnimation: 0
-                }
-              : {}),
-            lineStyle:
-              output.style.lineStyle === "dashed" ? 2 : output.style.lineStyle === "dotted" ? 1 : 0
-          }
-        : {
-            base: 0,
-            ...(output.presentation && !output.style.visible ? { color: "transparent" } : {})
-          })
-    };
-  }
+  const outputOptions = (output: TechnicalRenderOutput, fillCarrier = false) =>
+    lightweightTechnicalOutputOptions(
+      output,
+      fillCarrier,
+      primary,
+      referenceContext,
+      () => !disposed && alive()
+    );
   function removeEntry(entry: Entry) {
     if (entry.primitive) {
       entry.primitive.dispose();
@@ -298,7 +253,7 @@ export function lightweightTechnical(
         (fill) => fill.scalePlotKey === output.key && fill.visible
       );
       entry.series.applyOptions(outputOptions(output, fillCarrier));
-      if (primitivePlot(output)) {
+      if (primitiveTechnicalPlot(output)) {
         if (!entry.primitive) {
           entry.primitive = new LightweightTechnicalPrimitive(chart, entry.series, alive);
           entry.series.attachPrimitive(entry.primitive);
@@ -435,6 +390,7 @@ export function lightweightTechnical(
     events?.schedule();
   }
   return {
+    valuesAt: (timestamp: number) => calculation.valuesAt(timestamp),
     updateInputs(inputs: TechnicalSupplementalInputs) {
       if (!disposed && alive() && calculation.setSupplementalInputs(inputs, options.row.uid))
         reconcile();

@@ -1,4 +1,5 @@
 import { selectedMarketRow } from "../../model/selected-instrument.js";
+import { drawingObjectLocked } from "../../model/drawing-lock.js";
 import type { TerminalState } from "./state.js";
 
 /** Crosshair is volatile; consumers must explicitly select it to receive hover updates. */
@@ -74,7 +75,7 @@ export const selectDrawingToolbarState = (state: TerminalState) => {
     objectCount: state.drawings.length + state.images.length,
     selectedObject: state.selectedObject,
     selectedObjectExists: !!selected,
-    selectedObjectLocked: !!selected?.lock,
+    selectedObjectLocked: drawingObjectLocked(selected, state.preferences.chartSettings),
     selectedUid: selectedMarketRow(state.rows, state.preferences)?.uid
   };
 };

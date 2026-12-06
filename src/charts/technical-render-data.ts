@@ -1,4 +1,6 @@
 import type { Candle } from "../model/types.js";
+import { technicalCrosshairValues } from "../model/indicator-crosshair-values.js";
+import { priceStepDecimals } from "./price-format.js";
 import { technicalIndicatorGroups } from "../model/technical-indicator-layout.js";
 import type { TechnicalPanePreference } from "../model/technical-indicator-layout.js";
 import { calculateTechnicalIndicator } from "../model/technical-indicators/runtime.js";
@@ -6,6 +8,7 @@ import { isVolumeDeltaStudy } from "../model/technical-indicators/catalog-expans
 import { getTechnicalIndicatorDefinition } from "../model/technical-indicators/definitions.js";
 import { isTechnicalIndicatorInstance } from "../model/technical-indicators/instances.js";
 import { compilePresentation } from "../model/technical-indicators/presentation.js";
+import { technicalIndicatorVisibleOnInterval } from "../model/technical-indicators/display.js";
 import type {
   CompiledPresentationFill,
   CompiledPresentationPlot
@@ -35,6 +38,9 @@ export interface TechnicalRenderOutput {
   timestamps: readonly number[];
   values: readonly (number | null)[];
   presentation?: CompiledPresentationPlot;
+  precision?: number;
+  priceScaleLabels?: boolean;
+  valueVisible?: boolean;
 }
 export interface TechnicalRenderFill extends CompiledPresentationFill {
   readonly key: string;
@@ -70,6 +76,7 @@ const auxiliaryStudyInputs: Partial<Record<string, readonly SupplementalKey[]>> 
 const auxiliaryKeys = new Set(Object.values(auxiliaryStudyInputs).flatMap((keys) => keys ?? []));
 /** Per-adapter cache, keyed by the independent asynchronous and viewport inputs used by a study. */
 export class TechnicalRenderData {
+  private outputs: readonly TechnicalRenderOutput[] = [];
   private bars: readonly Candle[] = [];
   private readonly cache = new Map<string, TechnicalIndicatorResult>();
   private readonly context: TechnicalCalculationContext | undefined;
@@ -164,6 +171,9 @@ export class TechnicalRenderData {
       for (const instance of group.instances) {
         const definition = getTechnicalIndicatorDefinition(instance.definitionId);
         if (definition?.status !== "computed") continue;
+        const instanceVisible =
+          instance.visible &&
+          technicalIndicatorVisibleOnInterval(instance, this.context?.chartInterval ?? "1m");
         const range =
           instance.definitionId === "visible-average-price" ? this.visibleRange : undefined;
         const externalKey =
@@ -186,10 +196,21 @@ export class TechnicalRenderData {
             this.context && (range || externalKey !== null)
               ? { ...this.context, ...this.supplemental, ...(range ? { visibleRange: range } : {}) }
               : this.context;
-          result = calculateTechnicalIndicator(instance, this.bars, context);
+          result = calculateTechnicalIndicator(
+            instance,
+            this.bars,
+            context
+              ? {
+                  ...context,
+                  ...(this.bars.at(-1)?.confirmed === undefined
+                    ? {}
+                    : { lastBarClosed: this.bars.at(-1)!.confirmed! })
+                }
+              : undefined
+          );
           this.cache.set(key, result);
         }
-        if (instance.visible && group.key === "price" && result.priceRegions?.length)
+        if (instanceVisible && group.key === "price" && result.priceRegions?.length)
           priceRegions.push(
             ...compileTechnicalPriceRegions(
               result.priceRegions,
@@ -197,16 +218,32 @@ export class TechnicalRenderData {
               instance.styles
             )
           );
-        const plotted =
-          instance.visible && !group.preference?.collapsed
-            ? technicalPlotData(result, this.context)
-            : result;
-        const presentation = definition.presentation
-          ? compilePresentation(definition.presentation, {
+        const plotted = instanceVisible ? technicalPlotData(result, this.context) : result;
+        const descriptor =
+          definition.presentation ??
+          (Object.values(instance.styles ?? {}).some((style) => style.plotStyle)
+            ? {
+                renderVersion: 2 as const,
+                plots: definition.outputs.map((output) => ({
+                  id: output.id,
+                  seriesKey: output.id,
+                  geometry:
+                    output.kind === "histogram"
+                      ? { kind: "columns" as const, base: 0 as const }
+                      : { kind: "line" as const, gaps: "legacy" as const },
+                  color: { kind: "solid" as const, color: output.color },
+                  width: 1 as const
+                })),
+                fills: [],
+                hiddenSeries: []
+              }
+            : undefined);
+        const presentation = descriptor
+          ? compilePresentation(descriptor, {
               timestamps: plotted.timestamps,
               series: plotted.series,
               ...(instance.styles ? { styles: instance.styles } : {}),
-              visible: instance.visible,
+              visible: instanceVisible,
               collapsed: group.preference?.collapsed ?? false
             })
           : undefined;
@@ -218,7 +255,8 @@ export class TechnicalRenderData {
                 !presentation.plots.some(
                   (plot) =>
                     plot.id === output.id &&
-                    (plot.geometry.kind === "columns") === (output.kind === "histogram")
+                    (plot.geometry.kind === "plot-style" ||
+                      (plot.geometry.kind === "columns") === (output.kind === "histogram"))
                 )
             ))
         )
@@ -231,7 +269,20 @@ export class TechnicalRenderData {
             instanceId: instance.id,
             paneKey: group.key,
             outputId: output.id,
-            kind: output.kind,
+            kind: plot?.geometry.kind === "plot-style" ? "line" : output.kind,
+            ...(instance.display?.precision === undefined && instance.definitionId !== "atr"
+              ? {}
+              : {
+                  precision:
+                    instance.display?.precision ??
+                    (this.context?.priceStep ? priceStepDecimals(this.context.priceStep) : 2)
+                }),
+            ...(instance.display?.priceScaleLabels === undefined
+              ? {}
+              : { priceScaleLabels: instance.display.priceScaleLabels }),
+            ...(group.preference?.collapsed
+              ? { valueVisible: instanceVisible && (custom?.visible ?? true) }
+              : {}),
             order: order++,
             levels: group.key === "price" ? [] : definition.levels,
             style: {
@@ -240,9 +291,11 @@ export class TechnicalRenderData {
               width: plot?.width ?? custom?.width ?? 1,
               opacity: plot?.opacity ?? custom?.opacity ?? 1,
               lineStyle: plot?.lineStyle ?? custom?.lineStyle ?? "solid",
+              ...(custom?.plotStyle ? { plotStyle: custom.plotStyle } : {}),
+              ...(custom?.priceLine === undefined ? {} : { priceLine: custom.priceLine }),
               visible:
                 plot?.visible ??
-                (instance.visible && (custom?.visible ?? true) && !group.preference?.collapsed)
+                (instanceVisible && (custom?.visible ?? true) && !group.preference?.collapsed)
             },
             timestamps: plotted.timestamps,
             values: plot?.values ?? plotted.series[output.id] ?? [],
@@ -278,9 +331,14 @@ export class TechnicalRenderData {
           });
       }
     for (const key of this.cache.keys()) if (!seen.has(key)) this.cache.delete(key);
+    this.outputs = outputs;
     return { groups, outputs, fills, references, priceRegions };
   }
+  valuesAt(timestamp: number) {
+    return technicalCrosshairValues(this.outputs, timestamp);
+  }
   dispose(): void {
+    this.outputs = [];
     this.bars = [];
     this.cache.clear();
   }

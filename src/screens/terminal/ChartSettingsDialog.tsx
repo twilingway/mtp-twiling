@@ -302,6 +302,7 @@ export function IndicatorSettingsDialog() {
     ),
     [width, setWidth] = useState(previous?.width ?? 1),
     [opacity, setOpacity] = useState(previous?.opacity ?? (key.startsWith("mtp") ? 0.65 : 1)),
+    [crosshairValues, setCrosshairValues] = useState(previous?.crosshairValues ?? true),
     [volumeAverage, setVolumeAverage] = useState(() =>
       volumeAverageSettings(state.preferences.chartSettings)
     );
@@ -316,12 +317,14 @@ export function IndicatorSettingsDialog() {
           e.preventDefault();
           const form = e.currentTarget;
           if (key === "volume" && !isVolumeAveragePeriod(volumeAverage.period)) return;
+          const currentOptions =
+            controller.getSnapshot().preferences.chartSettings.indicatorOptions;
           void controller
             .setChartSettings({
               ...(key === "volume" ? { volumeAverage } : {}),
               indicatorOptions: {
-                ...state.preferences.chartSettings.indicatorOptions,
-                [key]: { color, width, opacity }
+                ...currentOptions,
+                [key]: { ...currentOptions?.[key], color, width, opacity, crosshairValues }
               }
             })
             .then(() => {
@@ -371,6 +374,15 @@ export function IndicatorSettingsDialog() {
         ) : (
           <p>{t("Источник: закрытие свечи (Close)")}</p>
         )}
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            name="crosshair-values"
+            checked={crosshairValues}
+            onChange={(event) => setCrosshairValues(event.target.checked)}
+          />
+          {t("Значения под перекрестием")}
+        </label>
         <label>
           {t("Цвет линии")}
           <input

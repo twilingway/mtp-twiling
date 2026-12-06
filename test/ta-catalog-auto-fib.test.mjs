@@ -122,3 +122,20 @@ test("Catalog instances reach the shared price-region renderer and honor per-lev
   assert.equal(origin.low, 131);
   assert.deepEqual(origin.label, { name: "0" });
 });
+
+test("renderer preserves explicit tail closure context unless candle confirmation supplies an actual override", () => {
+  const bars = candles([100, 101, 102, 103, 104, 105, 106, 107, 108, 130, 125, 110, 115]),
+    instance = createTechnicalIndicatorInstance("auto-fib-retracement", "fib", {
+      params: { depth: 2, deviation: 1 }
+    });
+  const regions = (lastBarClosed, confirmed) => {
+    const renderer = new TechnicalRenderData({ historicalVolatilityPeriodsPerYear: 365, lastBarClosed }),
+      data = bars.map((bar, index) => index === bars.length - 1 && confirmed !== undefined ? { ...bar, confirmed } : bar);
+    renderer.setData(data);
+    return renderer.compile([instance]).priceRegions.length;
+  };
+  assert.equal(regions(true, undefined), 11);
+  assert.equal(regions(false, undefined), 0);
+  assert.equal(regions(false, true), 11);
+  assert.equal(regions(true, false), 0);
+});

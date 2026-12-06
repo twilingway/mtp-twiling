@@ -7,6 +7,7 @@ import type { CumulativeHistoryRequirement } from "./momentum-volume/metadata.js
 import type { VolumeFlowHistoryRequirement, VolumeFlowId } from "./volume-flow/metadata.js";
 import type { VolumeAverage } from "./volume-flow/parameters.js";
 import type { PresentationDefinition } from "./presentation-types.js";
+import type { IntervalId } from "../intervals/registry.js";
 import type { KeltnerParameters, KeltnerHistoryRequirement } from "./keltner-contract.js";
 import type { TrendPriceId, TrendPriceHistoryRequirement } from "./trend-price-contract.js";
 import type {
@@ -18,7 +19,6 @@ import type {
   StateOscillatorId,
   StateOscillatorHistoryRequirement
 } from "./state-oscillator-contract.js";
-import type { IntervalId } from "../intervals/registry.js";
 import type { OpenInterestObservations } from "./ta-batch-external.js";
 import type {
   AnchoredIndicatorContext,
@@ -233,7 +233,12 @@ export interface TechnicalParameters
   rsi: { length: number; source: PriceSource };
   macd: { fastLength: number; slowLength: number; signalLength: number; source: PriceSource };
   "bollinger-bands": { length: number; multiplier: number; source: PriceSource };
-  atr: { length: number };
+  atr: {
+    length: number;
+    smoothing?: "RMA" | "SMA" | "EMA" | "WMA";
+    timeframe?: "chart" | IntervalId;
+    waitForTimeframeCloses?: boolean;
+  };
   stochastic: { length: number; smoothK: number; smoothD: number };
 }
 export interface OutputStyle {
@@ -242,7 +247,41 @@ export interface OutputStyle {
   visible: boolean;
   opacity?: number;
   lineStyle?: "solid" | "dashed" | "dotted";
+  plotStyle?: TechnicalPlotStyle;
+  priceLine?: boolean;
 }
+export type TechnicalPlotStyle =
+  | "line"
+  | "line-breaks"
+  | "step-line"
+  | "step-line-breaks"
+  | "step-line-diamonds"
+  | "histogram"
+  | "cross"
+  | "area"
+  | "area-breaks"
+  | "columns"
+  | "circles"
+  | "horizontal-segments";
+export interface TechnicalIndicatorDisplay {
+  precision?: number;
+  priceScaleLabels?: boolean;
+  statusLineValues?: boolean;
+  statusLineInputs?: boolean;
+  crosshairValues?: boolean;
+}
+export interface TechnicalIndicatorVisibility {
+  seconds?: boolean;
+  minutes?: boolean;
+  hours?: boolean;
+  days?: boolean;
+  weeks?: boolean;
+  months?: boolean;
+  ranges?: boolean;
+}
+export type TechnicalIndicatorVisibilityRanges = Partial<
+  Record<keyof TechnicalIndicatorVisibility, { min: number; max: number }>
+>;
 export type IndicatorPane = { kind: "overlay" } | { kind: "pane"; id: string };
 export type TechnicalIndicatorInstance = {
   [K in TechnicalIndicatorId]: {
@@ -254,6 +293,9 @@ export type TechnicalIndicatorInstance = {
     visible: boolean;
     order: number;
     styles?: Record<string, OutputStyle>;
+    display?: TechnicalIndicatorDisplay;
+    visibility?: TechnicalIndicatorVisibility;
+    visibilityRanges?: TechnicalIndicatorVisibilityRanges;
   };
 }[TechnicalIndicatorId];
 export type ParameterDefinition =
@@ -303,7 +345,11 @@ export interface TechnicalIndicatorResult {
   /** Present only when the parameters make every output mathematically undefined. */
   alwaysUndefined?: true;
   /** Runtime only; absent from legacy and available results. Never an instance/backup field. */
-  unavailableReason?: "volume-unavailable" | "calculation-limit" | "external-data-unavailable";
+  unavailableReason?:
+    | "volume-unavailable"
+    | "calculation-limit"
+    | "external-data-unavailable"
+    | "timeframe-unavailable";
   barOffsets?: Readonly<Record<string, number>>;
   priceRegions?: readonly TechnicalPriceDecoration[];
   historyRequirement: TechnicalHistoryRequirement;

@@ -147,6 +147,8 @@ const parameters: Readonly<Record<string, Labels>> = {
   sma4Length: ["Период SMA №4", "SMA length #4"],
   smoothD: ["Сглаживание D", "D smoothing"],
   smoothK: ["Сглаживание K", "K smoothing"],
+  smoothing: ["Сглаживание", "Smoothing"],
+  waitForTimeframeCloses: ["Ждать закрытия интервала", "Wait for timeframe closes"],
   source: ["Источник", "Source"],
   spanBLength: ["Период линии Span B", "Span B length"],
   start: ["Начальное ускорение", "Start"],

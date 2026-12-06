@@ -38,6 +38,8 @@ import type { KlineDrawingContext } from "./kline-drawing-indicators.js";
 import { klineTechnical } from "./kline-technical.js";
 import { preserveKlineCamera, readKlineCameraOffset } from "./kline-preserve-camera.js";
 import { klineLink } from "./kline-link.js";
+import { legacyCrosshairValues as legacyValues } from "./legacy-crosshair-values.js";
+import { klineCrosshairCandle, klineValueReader } from "./kline-crosshair-values.js";
 import {
   getKlineManualPriceRange,
   setKlineManualPriceRange,
@@ -70,6 +72,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     getData: () => data,
     timeframe,
     paint: options.paint,
+    legacyOrder: !!settings.indicatorOrder,
     disposed: false
   };
   const chart = init(container, {
@@ -256,14 +259,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   const link = klineLink(chart, timeframe, (point) => toPixel(point, false));
   chart.subscribeAction(ActionType.OnCrosshairChange, (value: unknown) => {
     link.acceptNativeCrosshair();
-    const index =
-      value &&
-      typeof value === "object" &&
-      "realDataIndex" in value &&
-      typeof value.realDataIndex === "number"
-        ? value.realDataIndex
-        : -1;
-    options.onCrosshair(data[index] ?? null);
+    options.onCrosshair(klineCrosshairCandle(value, data));
   });
   initializeKlineIndicators(chart, options, volumeLayout.height());
   bindKlineDrawingIndicators(chart, drawingContext);
@@ -402,6 +398,12 @@ export function makeKline(options: ChartOptions): ChartAdapter {
         paintFront();
     },
     pointToPixel,
+    getTechnicalIndicatorValues: (timestamp) =>
+      live.retired ? [] : (technical?.valuesAt(timestamp) ?? []),
+    getLegacyIndicatorValues: (timestamp) =>
+      live.retired
+        ? []
+        : legacyValues(data, timestamp, indicators, settings, model, klineValueReader(chart)),
     technicalPaneMetrics: () => technical?.metrics() ?? [],
     setTechnicalPaneFocus(focus) {
       if (!live.retired)

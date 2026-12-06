@@ -164,6 +164,7 @@ export const uiMessages = {
   "Размер шрифта шкал": "Scale font size",
   Ок: "OK",
   "Источник: закрытие свечи (Close)": "Source: candle close (Close)",
+  "Значения под перекрестием": "Values at crosshair",
   "Средняя объёма (SMA)": "Volume moving average (SMA)",
   "Период в свечах": "Period in bars",
   "Настройки объёма": "Volume settings",

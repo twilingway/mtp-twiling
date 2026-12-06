@@ -1,5 +1,6 @@
 import { getTechnicalIndicatorDefinition, PRICE_SOURCES } from "./definitions.js";
 import { catalogExpansionParamsValid } from "./catalog-expansion/registry.js";
+import { TECHNICAL_PLOT_STYLES } from "./display.js";
 import type {
   IndicatorPane,
   OutputStyle,
@@ -35,7 +36,7 @@ function pane(value: unknown): value is IndicatorPane {
 function style(value: unknown): value is OutputStyle {
   return (
     record(value) &&
-    exact(value, ["color", "width", "visible", "opacity", "lineStyle"]) &&
+    exact(value, ["color", "width", "visible", "opacity", "lineStyle", "plotStyle", "priceLine"]) &&
     typeof value.color === "string" &&
     /^#[0-9a-f]{6}$/i.test(value.color) &&
     typeof value.width === "number" &&
@@ -50,7 +51,10 @@ function style(value: unknown): value is OutputStyle {
         value.opacity <= 1)) &&
     (value.lineStyle === undefined ||
       (typeof value.lineStyle === "string" &&
-        ["solid", "dashed", "dotted"].includes(value.lineStyle)))
+        ["solid", "dashed", "dotted"].includes(value.lineStyle))) &&
+    (value.plotStyle === undefined ||
+      TECHNICAL_PLOT_STYLES.some((item) => item === value.plotStyle)) &&
+    (value.priceLine === undefined || typeof value.priceLine === "boolean")
   );
 }
 export function technicalIndicatorStyleIds(
@@ -76,7 +80,10 @@ export function isTechnicalIndicatorInstance(value: unknown): value is Technical
       "pane",
       "visible",
       "order",
-      "styles"
+      "styles",
+      "display",
+      "visibility",
+      "visibilityRanges"
     ]) ||
     value.schemaVersion !== 1 ||
     !identifier(value.id) ||
@@ -87,7 +94,60 @@ export function isTechnicalIndicatorInstance(value: unknown): value is Technical
     typeof value.order !== "number" ||
     !Number.isInteger(value.order) ||
     value.order < 0 ||
-    value.order > 10000
+    value.order > 10000 ||
+    (value.display !== undefined &&
+      (!record(value.display) ||
+        !exact(value.display, [
+          "precision",
+          "priceScaleLabels",
+          "statusLineValues",
+          "statusLineInputs",
+          "crosshairValues"
+        ]) ||
+        Object.entries(value.display).some(
+          ([key, entry]) =>
+            entry !== undefined &&
+            (key === "precision"
+              ? typeof entry !== "number" || !Number.isInteger(entry) || entry < 0 || entry > 8
+              : typeof entry !== "boolean")
+        ))) ||
+    (value.visibility !== undefined &&
+      (!record(value.visibility) ||
+        !exact(value.visibility, [
+          "seconds",
+          "minutes",
+          "hours",
+          "days",
+          "weeks",
+          "months",
+          "ranges"
+        ]) ||
+        Object.values(value.visibility).some(
+          (entry) => entry !== undefined && typeof entry !== "boolean"
+        ))) ||
+    (value.visibilityRanges !== undefined &&
+      (!record(value.visibilityRanges) ||
+        !exact(value.visibilityRanges, [
+          "seconds",
+          "minutes",
+          "hours",
+          "days",
+          "weeks",
+          "months",
+          "ranges"
+        ]) ||
+        Object.values(value.visibilityRanges).some(
+          (entry) =>
+            !record(entry) ||
+            !exact(entry, ["min", "max"]) ||
+            typeof entry.min !== "number" ||
+            typeof entry.max !== "number" ||
+            !Number.isInteger(entry.min) ||
+            !Number.isInteger(entry.max) ||
+            entry.min < 1 ||
+            entry.max < entry.min ||
+            entry.max > 10000
+        )))
   )
     return false;
   const definition = getTechnicalIndicatorDefinition(value.definitionId),
@@ -105,6 +165,13 @@ export function isTechnicalIndicatorInstance(value: unknown): value is Technical
   if (
     !definition.parameters.every((parameter) => {
       const entry = params[parameter.key];
+      // ATR instances saved before smoothing was configurable retain Wilder RMA.
+      if (
+        value.definitionId === "atr" &&
+        ["smoothing", "timeframe", "waitForTimeframeCloses"].includes(parameter.key) &&
+        entry === undefined
+      )
+        return true;
       return parameter.type === "source"
         ? PRICE_SOURCES.some((source) => source === entry)
         : parameter.type === "boolean"
@@ -145,6 +212,9 @@ export interface InstanceOptions<K extends TechnicalIndicatorId> {
   visible?: boolean;
   order?: number;
   styles?: Record<string, OutputStyle>;
+  display?: TechnicalIndicatorInstance["display"];
+  visibility?: TechnicalIndicatorInstance["visibility"];
+  visibilityRanges?: TechnicalIndicatorInstance["visibilityRanges"];
 }
 export function createTechnicalIndicatorInstance<K extends TechnicalIndicatorId>(
   definitionId: K,
@@ -169,7 +239,16 @@ export function createTechnicalIndicatorInstance<K extends TechnicalIndicatorId>
       (definition.defaultPane === "overlay" ? { kind: "overlay" } : { kind: "pane", id }),
     visible: options.visible ?? true,
     order: options.order ?? 0,
-    ...(options.styles ? { styles: structuredClone(options.styles) } : {})
+    ...(options.styles ? { styles: structuredClone(options.styles) } : {}),
+    ...(options.display
+      ? { display: structuredClone(options.display) }
+      : definitionId === "atr"
+        ? { display: { priceScaleLabels: true, statusLineValues: true, statusLineInputs: true } }
+        : {}),
+    ...(options.visibility ? { visibility: structuredClone(options.visibility) } : {}),
+    ...(options.visibilityRanges
+      ? { visibilityRanges: structuredClone(options.visibilityRanges) }
+      : {})
   };
   if (!isTechnicalIndicatorInstance(candidate))
     throw new RangeError("Invalid technical indicator instance");

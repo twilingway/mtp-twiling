@@ -1,5 +1,4 @@
 import { t } from "../../i18n/messages.js";
-import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
 import type { selectDrawingToolbarState } from "./terminal-state-selection.js";
 import type { TerminalController } from "./controller.js";
 import {
@@ -14,24 +13,17 @@ export function selectedToolbarLock(
     "selectedObjectExists" | "selectedObjectLocked" | "preferences"
   >
 ) {
-  const global = drawingToolbarSettings(state.preferences.chartSettings).drawingsLocked;
   return {
-    locked: global || (state.selectedObjectExists && state.selectedObjectLocked),
-    disabled: !state.selectedObjectExists && !global,
-    label: global
-      ? t("Разблокировать объекты рисования")
-      : !state.selectedObjectExists
-        ? t("Выберите объект для блокировки")
-        : t(state.selectedObjectLocked ? "Разблокировать объект" : "Заблокировать объект")
+    locked: state.selectedObjectExists && state.selectedObjectLocked,
+    disabled: !state.selectedObjectExists,
+    label: !state.selectedObjectExists
+      ? t("Выберите объект для блокировки")
+      : t(state.selectedObjectLocked ? "Разблокировать объект" : "Заблокировать объект")
   };
 }
 
 export function toggleToolbarLock(controller: TerminalController): Promise<void> {
-  const settings = controller.getSnapshot().preferences.chartSettings;
-  if (!drawingToolbarSettings(settings).drawingsLocked)
-    return controller.tools.toggleSelectedLock();
-  controller.editing.cancelGesture();
-  return controller.tools.setOptions({ drawingsLocked: false });
+  return controller.tools.toggleSelectedLock();
 }
 
 type LockStatus = ReturnType<typeof selectedToolbarLock>;

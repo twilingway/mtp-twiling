@@ -59,6 +59,7 @@ export function projectGuest(records: GuestRecords): GuestProjection {
       width: image.width,
       data: "",
       ...(image.lock !== undefined ? { lock: image.lock } : {}),
+      ...(image.globalLockExempt !== undefined ? { globalLockExempt: image.globalLockExempt } : {}),
       ...(image.visible !== undefined ? { visible: image.visible } : {}),
       ...(image.zOrder !== undefined ? { zOrder: image.zOrder } : {})
     }))

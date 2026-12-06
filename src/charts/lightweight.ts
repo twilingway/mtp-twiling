@@ -1,6 +1,7 @@
 import { ColorType, CrosshairMode, createChart } from "lightweight-charts";
 import type { ISeriesPrimitive, Logical, Time, UTCTimestamp } from "lightweight-charts";
-import { MtpModel, activeMtpPeriods, lightweightMtp } from "../model/mtp.js";
+import { MtpModel, activeMtpPeriods } from "../model/mtp.js";
+import { lightweightLegacyOrder } from "./lightweight-legacy-order.js";
 import { TIMEFRAMES } from "../model/history-codec.js";
 import type { Candle, ChartView, DrawingPoint } from "../model/types.js";
 import { logicalForTime } from "./adapter.js";
@@ -17,6 +18,7 @@ import { intlLocale } from "../i18n/preferences.js";
 import { lightweightNavigation } from "./lightweight-navigation.js";
 import { UserCameraEvents } from "./camera-events.js";
 import { lightweightLegacy } from "./lightweight-legacy.js";
+import { legacyCrosshairValues } from "./legacy-crosshair-values.js";
 import { observeLightweightTouchScroll } from "./workspace-touch.js";
 import { lightweightTechnical } from "./lightweight-technical.js";
 import { lightweightDrawingX } from "./lightweight-drawing-projection.js";
@@ -150,21 +152,14 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
   const model = new MtpModel();
   if (settings.indicatorOptions) model.styles = settings.indicatorOptions;
   model.styleKey = indicators.mtpAll ? "mtpAll" : undefined;
-  const mtp = lightweightMtp(
-    {
-      timeScale: () => ({
-        getVisibleLogicalRange: () => chart.timeScale().getVisibleLogicalRange(),
-        logicalToCoordinate: (index) => chart.timeScale().logicalToCoordinate(index as Logical)
-      })
-    },
-    {
-      priceToCoordinate: (price) => series.priceToCoordinate(price),
-      priceScale: () => series.priceScale(),
-      attachPrimitive: (primitive) => series.attachPrimitive(primitive),
-      detachPrimitive: (primitive) => series.detachPrimitive(primitive)
-    },
+  const mtp = lightweightLegacyOrder(
+    chart,
+    series,
     model,
-    container
+    container,
+    settings,
+    indicators,
+    legacy.orderEntries()
   );
   const primitive: ISeriesPrimitive<Time> = {
     attached: (params) => {
@@ -401,6 +396,11 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
         camera.programmatic(() => link.setTimeWindow(data, window));
     },
     pointToPixel,
+    getTechnicalIndicatorValues: (timestamp) => (live.retired ? [] : technical.valuesAt(timestamp)),
+    getLegacyIndicatorValues: (timestamp) =>
+      live.retired
+        ? []
+        : legacyCrosshairValues(data, timestamp, indicators, settings, model, legacy.valueAt),
     technicalPaneMetrics: () => technical.metrics(),
     setTechnicalPaneFocus(focus) {
       if (!live.retired)

@@ -1,17 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import ts from "typescript";
+import { sourceLoader } from "./helpers/market-source-loader.mjs";
 import { MtpModel, MTP_DEFINITIONS, MTP_COMBINED_PERIODS, activeMtpPeriods } from "../public/mtp.js";
 import { validateBackup } from "../public/backup-format.js";
 
-async function pureModule(name) {
-  const source = readFileSync(new URL(`../src/model/${name}.ts`, import.meta.url), "utf8");
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 }
-  });
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
-}
+// Resolve the real source dependency graph, including indicator-legend's order policy.
+const loadPure = sourceLoader();
+const pureModule = (name) => loadPure(`model/${name}.js`);
 const off = { ma: false, ema: false, volume: true, mtp160: false, mtp440: false, mtp640: false };
 
 test("combined MTP keeps every original Pine period exactly once even with overlapping flags", () => {

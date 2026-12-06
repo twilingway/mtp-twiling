@@ -106,7 +106,7 @@ test("reviewed definitions retain all original29 defaults/order and unchanged le
     rsi: { length: 14, source: "close" },
     macd: { fastLength: 12, slowLength: 26, signalLength: 9, source: "close" },
     "bollinger-bands": { length: 20, multiplier: 2, source: "close" },
-    atr: { length: 14 },
+    atr: { length: 14, smoothing: "RMA", timeframe: "chart", waitForTimeframeCloses: true },
     stochastic: { length: 14, smoothK: 3, smoothD: 3 },
     "bollinger-percent-b": { length: 20, multiplier: 2, source: "close" },
     "bollinger-bandwidth": {

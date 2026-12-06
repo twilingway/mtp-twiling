@@ -4,6 +4,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { annotationUsesInlineEditor } from "./drawings/annotation-edit-policy.js";
 import { isDrawing } from "../../model/backup-format.js";
 import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
+import { drawingObjectLocked } from "../../model/drawing-lock.js";
 import { dragChartDrawing, drawingDragPreview, type DrawingDrag } from "./chart-drawing-drag.js";
 import { isVertexTool } from "../../model/drawing-tool-policy.js";
 import type { PixelPoint } from "../../model/types.js";
@@ -155,11 +156,12 @@ export function ChartGestures({
     if (drawingInput.down(event, p)) return;
     if (event.isPrimary === false) return;
     const hit = find(p, event.pointerType === "touch");
-    const tools = drawingToolbarSettings(controller.getSnapshot().preferences.chartSettings);
+    const settings = controller.getSnapshot().preferences.chartSettings;
+    const tools = drawingToolbarSettings(settings);
     if (tools.cursor === "eraser") {
       stop(event);
       const drawing = controller.getSnapshot().drawings.find((item) => item.id === hit?.id);
-      if (drawing && !drawing.lock && !tools.drawingsLocked)
+      if (drawing && !drawingObjectLocked(drawing, settings))
         void controller.setDrawings(
           controller.getSnapshot().drawings.filter((item) => item.id !== drawing.id)
         );
@@ -179,7 +181,7 @@ export function ChartGestures({
       return;
     }
     const drawing = controller.getSnapshot().drawings.find((item) => item.id === hit.id);
-    if (!drawing || drawing.lock || tools.drawingsLocked) return;
+    if (!drawing || drawingObjectLocked(drawing, settings)) return;
     stop(event);
     drag.current = {
       id: drawing.id,

@@ -1,4 +1,5 @@
 import { drawingToolbarSettings, TOOL_GROUP } from "../../model/drawing-toolbar.js";
+import { drawingObjectLocked, toggledDrawingLock } from "../../model/drawing-lock.js";
 import type {
   DrawingCursor,
   DrawingTarget,
@@ -165,28 +166,29 @@ export class TerminalDrawingTools {
         return;
       this.controller.editing.cancelGesture();
       const state = this.controller.getSnapshot();
-      if (
-        state.selectedObject !== selected ||
-        drawingToolbarSettings(state.preferences.chartSettings).drawingsLocked
-      )
-        return;
+      if (state.selectedObject !== selected) return;
       const drawing = state.drawings.find((item) => item.id === selected);
       if (drawing)
         await this.controller.editing.change({
           drawings: state.drawings.map((item) =>
-            item.id === selected ? { ...item, lock: !item.lock } : item
+            item.id === selected
+              ? { ...item, ...toggledDrawingLock(item, state.preferences.chartSettings) }
+              : item
           )
         });
       else if (state.images.some((item) => item.id === selected))
         await this.controller.editing.change({
           images: state.images.map((item) =>
-            item.id === selected ? { ...item, lock: !item.lock } : item
+            item.id === selected
+              ? { ...item, ...toggledDrawingLock(item, state.preferences.chartSettings) }
+              : item
           )
         });
     });
   };
   toggleLock = (target?: DrawingTarget): Promise<void> =>
     this.enqueue(async () => {
+      const scope = this.scopeKey();
       this.controller.editing.cancelGesture();
       const options = drawingToolbarSettings(
         this.controller.getSnapshot().preferences.chartSettings
@@ -198,6 +200,19 @@ export class TerminalDrawingTools {
           : selected === "drawings"
             ? options.drawingsLocked
             : options.indicatorsLocked;
+      if (selected !== "indicators" && !active) {
+        const state = this.controller.getSnapshot();
+        if ([...state.drawings, ...state.images].some((item) => item.globalLockExempt))
+          await this.controller.editing.change({
+            drawings: state.drawings.map((item) =>
+              item.globalLockExempt ? { ...item, globalLockExempt: false } : item
+            ),
+            images: state.images.map((item) =>
+              item.globalLockExempt ? { ...item, globalLockExempt: false } : item
+            )
+          });
+      }
+      if (this.scopeKey() !== scope) return;
       await this.controller.setChartSettings({
         drawingTools: {
           ...options,
@@ -257,7 +272,11 @@ export class TerminalDrawingTools {
       state.images.find((image) => image.id === id);
     if (!item) return;
     const options = drawingToolbarSettings(state.preferences.chartSettings);
-    if ((item.lock || options.drawingsLocked) && !forceLocked && !options.deleteLocked) {
+    if (
+      drawingObjectLocked(item, state.preferences.chartSettings) &&
+      !forceLocked &&
+      !options.deleteLocked
+    ) {
       this.pendingDeletion = { kind: "object", id, scope: expectedScope };
       this.controller.setDialog("delete-object");
       return;
@@ -283,13 +302,13 @@ export class TerminalDrawingTools {
     const current = new Set(state.selectedObjects ?? []);
     if (current.size !== selected.size || [...selected].some((id) => !current.has(id))) return;
     const options = drawingToolbarSettings(state.preferences.chartSettings);
-    if (options.drawingsLocked && !options.deleteLocked) {
-      this.controller.notify("Объекты заблокированы глобально. Разблокируйте их в меню.");
-      return;
-    }
     const removed = new Set(
       state.drawings
-        .filter((item) => selected.has(item.id) && (!item.lock || options.deleteLocked))
+        .filter(
+          (item) =>
+            selected.has(item.id) &&
+            (!drawingObjectLocked(item, state.preferences.chartSettings) || options.deleteLocked)
+        )
         .map((item) => item.id)
     );
     if (removed.size)
@@ -321,8 +340,9 @@ export class TerminalDrawingTools {
       !options.deleteLocked &&
       ((drawings &&
         state.drawings.length + state.images.length > 0 &&
-        (options.drawingsLocked ||
-          [...state.drawings, ...state.images].some((item) => item.lock))) ||
+        [...state.drawings, ...state.images].some((item) =>
+          drawingObjectLocked(item, state.preferences.chartSettings)
+        )) ||
         (target !== "drawings" && hasIndicators && options.indicatorsLocked))
     )
       return false;

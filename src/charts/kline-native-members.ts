@@ -91,12 +91,17 @@ function primary(plan: Plan, active: boolean, precision: number): IndicatorCreat
   return {
     name: family(plan.slot, policy, false, active),
     shortName: "",
-    ...(!active || policy !== "native-price" ? { precision } : {}),
+    ...(!active || policy !== "native-price" || outputs[0]?.precision !== undefined
+      ? { precision }
+      : {}),
     ...(active && policy === "compact-number" && plan.paneId !== "candle_pane"
       ? { shouldFormatBigNumber: true }
       : {}),
     series:
-      active && policy !== "fixed-2" && (policy === "native-price" || plan.paneId === "candle_pane")
+      active &&
+      outputs[0]?.precision === undefined &&
+      policy !== "fixed-2" &&
+      (policy === "native-price" || plan.paneId === "candle_pane")
         ? IndicatorSeries.Price
         : IndicatorSeries.Normal,
     zLevel: 10 + (outputs[0]?.order ?? 0),
@@ -158,9 +163,12 @@ function companion(plan: Plan, active: boolean, precision: number): IndicatorCre
     name: family(plan.slot, plan.policy, true, active),
     shortName: "",
     figures: [],
-    ...(!active || plan.policy !== "native-price" ? { precision } : {}),
+    ...(!active || plan.policy !== "native-price" || plan.outputs[0]?.precision !== undefined
+      ? { precision }
+      : {}),
     series:
       active &&
+      plan.outputs[0]?.precision === undefined &&
       plan.policy !== "fixed-2" &&
       (plan.policy === "native-price" || plan.paneId === "candle_pane")
         ? IndicatorSeries.Price
@@ -326,7 +334,7 @@ export function klineNativeMembers(chart: Chart, alive: () => boolean, axisName:
           plan,
           eligible,
           eligible
-            ? klinePlotPrecision(plan.policy, plan.paneId)
+            ? (plan.outputs[0]?.precision ?? klinePlotPrecision(plan.policy, plan.paneId))
             : (precisions.get(plan.paneId) ?? 0),
           force
         );

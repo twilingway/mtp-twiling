@@ -1,6 +1,14 @@
+import { legacyAtrModel } from "./technical-volume-registration-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { backup, core, createSourceLoader, gitSource, load, make } from "./keltner-fixture.mjs";
+import {
+  backup,
+  core as expandedCore,
+  createSourceLoader,
+  gitSource,
+  load,
+  make
+} from "./keltner-fixture.mjs";
 
 // Exact released .23 reader, not current code renamed or an expected stub.
 const previous = createSourceLoader({}, (relative) =>
@@ -8,6 +16,8 @@ const previous = createSourceLoader({}, (relative) =>
 );
 const oldGuard = previous("services/drive/reader-guard.js").assertReadableDrivePayload;
 const currentGuard = load("services/drive/reader-guard.js").assertReadableDrivePayload;
+
+const core = legacyAtrModel(expandedCore);
 
 test("released .23 reader stops new KC backups as unsupported without changing their schema1 data", () => {
   for (const useExponentialMa of [false, true])

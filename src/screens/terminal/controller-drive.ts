@@ -126,6 +126,7 @@ export function portableStateSignature(state: TerminalState): string {
       image.width,
       image.zOrder,
       image.lock,
+      image.globalLockExempt,
       image.visible,
       image.blob.size,
       image.blob.type

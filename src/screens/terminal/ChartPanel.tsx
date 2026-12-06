@@ -24,6 +24,7 @@ import { ChartRangeControl } from "./intervals/ChartRangeControl.js";
 import { InlineTimeframeControl } from "./intervals/InlineTimeframeControl.js";
 import { ChartNavigation } from "./ChartNavigation.js";
 import { TechnicalIndicatorPanels } from "./TechnicalIndicatorPanels.js";
+import { IndicatorCrosshairTooltip } from "./IndicatorCrosshairTooltip.js";
 import { useTechnicalPaneMetrics } from "./use-technical-pane-metrics.js";
 import { SupplementalStudyStatusContext } from "./SupplementalStudyStatus.js";
 import { useOpenInterest } from "./use-open-interest.js";
@@ -214,6 +215,7 @@ export function ChartPanel({
           <ImageLayer drawingProjection={drawingProjection} />
           <DrawingAxisLabels drawingProjection={drawingProjection} />
           <CandleCountdown drawingProjection={drawingProjection} />
+          <IndicatorCrosshairTooltip metrics={metrics} />
           <SupplementalStudyStatusContext.Provider value={studyStatus}>
             <TechnicalIndicatorPanels metrics={metrics} />
           </SupplementalStudyStatusContext.Provider>

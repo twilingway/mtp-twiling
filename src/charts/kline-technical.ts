@@ -23,6 +23,7 @@ import { attachTechnicalPaneEvents } from "./technical-pane-events.js";
 import { klineCompactCrosshair } from "./technical-compact-crosshair.js";
 import { klineNativeMembers } from "./kline-native-members.js";
 import { klineCalendarRegions } from "./kline-calendar-regions.js";
+import { klineTechnicalLabels } from "./kline-technical-labels.js";
 
 const COMPACT_AXIS = "PERSONAL_TA_COMPACT_AXIS";
 let compactAxisRegistered = false;
@@ -61,6 +62,7 @@ export function klineTechnical(
     technicalCalculationContext(options.timeframe, options.row)
   );
   const calendar = klineCalendarRegions(chart, options, alive);
+  const labels = klineTechnicalLabels(chart, options.container, alive);
   let groups: TechnicalIndicatorGroup[] = [],
     paneOrder: string[] = [];
   let instances: readonly TechnicalIndicatorInstance[] = [],
@@ -125,6 +127,7 @@ export function klineTechnical(
     const next = metrics(),
       signature = JSON.stringify(next);
     crosshair.refresh(next);
+    labels.refresh();
     if (signature !== lastMetrics) {
       lastMetrics = signature;
       options.onTechnicalPaneMetrics?.(next);
@@ -200,6 +203,7 @@ export function klineTechnical(
     const complete = nativeSettled(weakSettlement, ++settlement.revision);
     const compiled = calculation.compile(instances, expandedFocusedTechnicalPane(layout, focus));
     calendar.update(compiled.priceRegions);
+    labels.update(compiled.outputs);
     groups = compiled.groups;
     const nextOrder = groups.filter((group) => group.key !== "price").map((group) => group.key);
     const resetLower = nextOrder.join("\0") !== paneOrder.join("\0");
@@ -215,6 +219,7 @@ export function klineTechnical(
     settlement.schedule();
   }
   return {
+    valuesAt: (timestamp: number) => calculation.valuesAt(timestamp),
     updateInputs(inputs: TechnicalSupplementalInputs) {
       if (!disposed && alive() && calculation.setSupplementalInputs(inputs, options.row.uid))
         reconcile();
@@ -253,6 +258,7 @@ export function klineTechnical(
     },
     dispose() {
       calendar.dispose();
+      labels.dispose();
       crosshair.dispose();
       disposed = true;
       if (ActionType?.OnVisibleRangeChange)

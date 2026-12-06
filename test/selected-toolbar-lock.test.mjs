@@ -151,8 +151,8 @@ test("deselect or change of selection/scope cancels stale individual commands", 
   assert.equal(f.writes.length, 1);
 });
 
-test("explicit global unlock preserves individual flags and indicator locks with or without selection", async () => {
-  for (const selectedObject of ["drawing", null]) {
+test("selected unlock under global lock preserves every other object and the shared mode", async () => {
+  for (const selectedObject of ["drawing", "image"]) {
     const f = fixture();
     f.state().drawings[0].lock = true;
     f.update({
@@ -164,18 +164,65 @@ test("explicit global unlock preserves individual flags and indicator locks with
     });
     assert.equal(f.props().active, true);
     assert.equal(f.props().disabled, false);
-    assert.equal(f.props().label, "Разблокировать объекты рисования");
+    assert.equal(f.props().label, "Разблокировать объект");
     await f.props().onChoose();
-    assert.equal(f.writes.length, 0);
-    assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, false);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, true);
     assert.equal(f.state().preferences.chartSettings.drawingTools.indicatorsLocked, true);
-    assert.equal(f.state().drawings[0].lock, true);
+    const selected = selectedObject === "drawing" ? f.state().drawings[0] : f.state().images[0];
+    assert.equal(selected.lock, false);
+    assert.equal(selected.globalLockExempt, true);
+    assert.equal(f.props().active, false);
+    assert.equal(f.props().label, "Заблокировать объект");
+    const { drawingObjectLocked } = f.load("model/drawing-lock.js");
+    const other = selectedObject === "drawing" ? f.state().images[0] : f.state().drawings[0];
+    assert.equal(drawingObjectLocked(other, f.state().preferences.chartSettings), true);
+    await f.props().onChoose();
+    assert.equal(f.props().active, true);
     assert.equal(
-      f.props().label,
-      selectedObject ? "Разблокировать объект" : "Выберите объект для блокировки"
+      selectedObject === "drawing"
+        ? f.state().drawings[0].globalLockExempt
+        : f.state().images[0].globalLockExempt,
+      false
     );
-    assert.equal(f.props().disabled, selectedObject === null);
   }
+});
+
+test("global locking without a selection keeps the individual action unavailable", async () => {
+  const f = fixture();
+  f.update({
+    selectedObject: null,
+    preferences: {
+      ...f.state().preferences,
+      chartSettings: { drawingTools: { drawingsLocked: true } }
+    }
+  });
+  assert.equal(f.props().disabled, true);
+  assert.equal(f.props().active, false);
+  await f.props().onChoose();
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, true);
+});
+
+test("new objects inherit global locking and off/on clears only individual exemptions", async () => {
+  const f = fixture();
+  const settings = { drawingTools: { drawingsLocked: true, indicatorsLocked: true } };
+  f.update({ preferences: { ...f.state().preferences, chartSettings: settings } });
+  await f.props().onChoose();
+  const { drawingObjectLocked } = f.load("model/drawing-lock.js");
+  f.update({ drawings: [...f.state().drawings, { id: "new", name: "segment", points: [] }] });
+  assert.equal(drawingObjectLocked(f.state().drawings[1], settings), true);
+  const points = f.state().drawings[0].points;
+  await f.controller.tools.toggleLock("drawings");
+  assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, false);
+  await f.controller.tools.toggleLock("drawings");
+  assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, true);
+  assert.equal(f.state().drawings[0].globalLockExempt, false);
+  assert.equal(f.state().drawings[0].points, points);
+  assert.equal(
+    drawingObjectLocked(f.state().drawings[0], f.state().preferences.chartSettings),
+    true
+  );
 });
 
 test("mobile lock always opens global menu; selected action alone can be unavailable", () => {
@@ -236,7 +283,7 @@ test("lock menu unpins the selected tree object and keeps global locking separat
   }
 });
 
-test("selected drawing exposes visible unlock text and a checked global action", async () => {
+test("selected drawing exposes its individual unlock action while the global lock remains active", async () => {
   const f = fixture();
   const { SelectedDrawingLock } = f.load("screens/terminal/SelectedDrawingLock.js");
   f.update({
@@ -250,13 +297,13 @@ test("selected drawing exposes visible unlock text and a checked global action",
   assert.equal(button.props["aria-pressed"], true);
   assert.equal(
     find(button, (node) => node.type === "span").props.children,
-    "Разблокировать объекты рисования"
+    "Разблокировать объект"
   );
   assert.ok(find(button, (node) => node.props?.name === "check"));
   button.props.onClick();
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, false);
+  assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, true);
   assert.equal(f.state().preferences.chartSettings.drawingTools.indicatorsLocked, true);
   assert.equal(f.state().drawings[0].lock, false);
   const unlocked = SelectedDrawingLock();

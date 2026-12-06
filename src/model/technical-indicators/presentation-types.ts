@@ -15,6 +15,7 @@ export type PlotColorPolicy =
       readonly offset?: number;
     };
 export type PlotGeometry =
+  | { readonly kind: "plot-style"; readonly style: NonNullable<OutputStyle["plotStyle"]> }
   | { readonly kind: "line"; readonly gaps: "legacy" | "break" }
   | { readonly kind: "columns"; readonly base: 0 }
   | { readonly kind: "range-bars"; readonly otherSeriesKey: string; readonly showEqual?: boolean }

@@ -15,6 +15,8 @@ import {
   drawStudyRange
 } from "./technical-study-paint.js";
 import type { FillPoint } from "./technical-study-paint.js";
+import { drawTechnicalPlotStyle, plotStyleUsesZero } from "./technical-plot-style-paint.js";
+import { lastFinitePlotValue } from "../model/technical-indicators/last-finite-plot-value.js";
 
 export const klineTechnicalIndex = Symbol("technical-data-index");
 export type KlineTechnicalRow = Record<string, number | undefined> & {
@@ -33,7 +35,11 @@ export function klineColumnsBase(
   outputs: readonly TechnicalRenderOutput[]
 ): KlineColumnsBase | null {
   const plots = outputs.filter(
-    (output) => output.style.visible && output.presentation?.geometry.kind === "columns"
+    (output) =>
+      output.style.visible &&
+      (output.presentation?.geometry.kind === "columns" ||
+        (output.presentation?.geometry.kind === "plot-style" &&
+          plotStyleUsesZero(output.presentation.geometry.style)))
   );
   if (!plots.length) return null;
   if (!columnsBaseRegistered) {
@@ -167,6 +173,23 @@ function plot(params: Params, output: TechnicalRenderOutput): void {
   ctx.setLineDash(
     output.style.lineStyle === "dashed" ? [6, 4] : output.style.lineStyle === "dotted" ? [2, 3] : []
   );
+  if (geometry?.kind === "plot-style") {
+    drawTechnicalPlotStyle(
+      ctx,
+      geometry.style,
+      output.style,
+      first,
+      last,
+      (index) => point(params, index, output.values[index]),
+      (index) =>
+        output.presentation
+          ? (presentationColor(output.presentation, index) ?? output.style.color)
+          : output.style.color,
+      params.barSpace.bar,
+      params.yAxis.convertToPixel(0)
+    );
+    return;
+  }
   if (
     geometry?.kind === "range-bars" ||
     geometry?.kind === "marker" ||
@@ -274,6 +297,8 @@ export function drawKlineTechnical(params: Params): boolean {
   const custom = context.outputs.some(
     (output) =>
       output.presentation?.precisionPolicy === "fixed-2" ||
+      output.presentation?.geometry.kind === "plot-style" ||
+      output.style.priceLine ||
       output.presentation?.geometry.kind === "cross" ||
       output.presentation?.geometry.kind === "range-bars" ||
       output.presentation?.geometry.kind === "candles" ||
@@ -298,6 +323,20 @@ export function drawKlineTechnical(params: Params): boolean {
       params.ctx.stroke();
     }
     if (custom) for (const output of context.outputs) plot(params, output);
+    for (const output of context.outputs) {
+      if (!output.style.visible || !output.style.priceLine) continue;
+      const value = lastFinitePlotValue(output.values);
+      if (value == null || !Number.isFinite(value)) continue;
+      const y = params.yAxis.convertToPixel(value);
+      if (!Number.isFinite(y)) continue;
+      params.ctx.strokeStyle = lineColor(output.style.color, output.style.opacity);
+      params.ctx.lineWidth = 1;
+      params.ctx.setLineDash([4, 4]);
+      params.ctx.beginPath();
+      params.ctx.moveTo(0, y);
+      params.ctx.lineTo(params.bounding.width, y);
+      params.ctx.stroke();
+    }
   });
   return custom;
 }

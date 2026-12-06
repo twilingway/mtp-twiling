@@ -1,8 +1,9 @@
+import { legacyAtrModel } from "./technical-volume-registration-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-  core,
+  core as expandedCore,
   load,
   historicalLoader,
   gitSource,
@@ -14,6 +15,8 @@ import {
 } from "./technical-trend-price-fixture.mjs";
 import { contractHash, FROZEN42_SHA256 } from "./technical-state-oscillator-fixture.mjs";
 import { numeric42Witness } from "./ta-render-contract-fixture.mjs";
+
+const core = legacyAtrModel(expandedCore);
 
 test("independent git-show base preserves exact old45 definitions/defaults/custom instances/results/history/profile and v1 backups", async () => {
   const baseLoad = historicalLoader(),

@@ -37,6 +37,11 @@
   border-block: 1px solid var(--line);
 }
 
+#indicator-library-dialog .indicator-library-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .indicator-library-search svg {
   width: 20px;
   height: 20px;
@@ -54,6 +59,7 @@
   margin: 0;
   min-width: 0;
   box-shadow: none;
+  outline: none;
 }
 
 .indicator-library-body {
@@ -153,7 +159,7 @@
   background: var(--surface-hover);
 }
 
-#indicator-library-dialog :is(button, input):focus-visible {
+#indicator-library-dialog button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

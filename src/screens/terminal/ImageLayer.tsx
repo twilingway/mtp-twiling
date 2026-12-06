@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { ImageAsset, PixelPoint } from "../../model/types.js";
 import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
+import { drawingObjectLocked } from "../../model/drawing-lock.js";
 import { useTerminal } from "./context.js";
 import { bindImageProjection } from "./drawing-projection.js";
 import { createDrawingContextSource } from "./chart-drawing-touch.js";
@@ -60,7 +61,7 @@ function ImageAnnotation({
   return (
     <div
       ref={root}
-      className={`image-annotation ${value.lock ? "locked" : ""}`}
+      className={`image-annotation ${drawingObjectLocked(value, controller.getSnapshot().preferences.chartSettings) ? "locked" : ""}`}
       data-image-id={asset.id}
       style={{
         width: value.width,
@@ -88,11 +89,15 @@ function ImageAnnotation({
         event.stopPropagation();
         controller.selectObject(asset.id);
         const tools = drawingToolbarSettings(controller.getSnapshot().preferences.chartSettings);
+        const locked = drawingObjectLocked(
+          value,
+          controller.getSnapshot().preferences.chartSettings
+        );
         if (tools.cursor === "eraser") {
-          if (!value.lock && !tools.drawingsLocked) void controller.deleteImage(asset.id);
+          if (!locked) void controller.deleteImage(asset.id);
           return;
         }
-        if (!point.current || value.lock || tools.drawingsLocked) return;
+        if (!point.current || locked) return;
         drag.current = {
           x: event.clientX,
           y: event.clientY,

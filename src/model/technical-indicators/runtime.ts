@@ -3,7 +3,8 @@ import {
   relativeRegisteredMetadata,
   calculateRelativeRegistered
 } from "./relative-registration-runtime.js";
-import { atr, bollingerBands, macd, rsi, stochastic } from "./calculations.js";
+import { bollingerBands, macd, rsi, stochastic } from "./calculations.js";
+import { calculateAtrTimeframe } from "./atr-timeframe.js";
 import { isKeltnerInstance, keltnerMetadata, calculateKeltner } from "./keltner-runtime.js";
 import {
   isChannelPriceInstance,
@@ -131,8 +132,9 @@ export function technicalIndicatorWarmup(instance: TechnicalIndicatorInstance): 
       return instance.params.length + 1;
     case "sma":
     case "bollinger-bands":
-    case "atr":
       return instance.params.length;
+    case "atr":
+      return instance.params.smoothing === "EMA" ? 1 : instance.params.length;
     case "ema":
     case "macd":
       return 1;
@@ -229,7 +231,11 @@ export function technicalIndicatorHistoryRequirement(
     case "rsi":
       return recursive(instance.params.length + 1, "adjacent-change-wilder");
     case "atr":
-      return recursive(instance.params.length, "true-range-wilder");
+      return instance.params.smoothing === "SMA" || instance.params.smoothing === "WMA"
+        ? finite(instance.params.length + 1)
+        : instance.params.smoothing === "EMA"
+          ? recursive(1, "first-non-null")
+          : recursive(instance.params.length, "true-range-wilder");
   }
 }
 export function rmaHistoryRequirement(length: number): TechnicalHistoryRequirement {
@@ -270,8 +276,18 @@ export function calculateTechnicalIndicator(
   if (isStateOscillatorInstance(instance)) return calculateStateOscillator(instance, bars);
   if (isVolumeFlowInstance(instance)) return calculateVolumeIndicator(instance, bars);
   let series: Record<string, NumericSeries>, present: readonly boolean[];
+  let unavailableReason: TechnicalIndicatorResult["unavailableReason"];
   if (instance.definitionId === "atr") {
-    series = { value: atr(bars, instance.params.length) };
+    const timeframe = calculateAtrTimeframe(
+      bars,
+      {
+        ...instance.params,
+        smoothing: instance.params.smoothing ?? "RMA"
+      },
+      context
+    );
+    series = { value: timeframe.values };
+    if (timeframe.status === "unavailable") unavailableReason = "timeframe-unavailable";
     present = bars.map((bar) => bar.high !== null && bar.low !== null);
   } else if (instance.definitionId === "stochastic") {
     const calculated = stochastic(
@@ -437,6 +453,7 @@ export function calculateTechnicalIndicator(
     warmupBars,
     ...(warmupBars === null ? { alwaysUndefined: true as const } : {}),
     historyRequirement: technicalIndicatorHistoryRequirement(instance),
+    ...(unavailableReason ? { unavailableReason } : {}),
     series: Object.fromEntries(
       Object.entries(series).map(([key, values]) => [
         key,

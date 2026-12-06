@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { t } from "../../i18n/messages.js";
 import { drawingToolbarSettings } from "../../model/drawing-toolbar.js";
+import { drawingObjectLocked } from "../../model/drawing-lock.js";
 import { drawingVisibleOnInterval } from "../../model/intervals/drawing-visibility.js";
 import { useTerminal } from "./context.js";
 import { LockIcon } from "./VisibilityIcon.js";
@@ -19,18 +20,15 @@ export function SelectedDrawingLock() {
     !drawingVisibleOnInterval(drawing.visibility, state.preferences.timeframe)
   )
     return null;
-  const label = tools.drawingsLocked
-    ? t("Разблокировать объекты рисования")
-    : drawing.lock
-      ? t("Разблокировать объект")
-      : t("Заблокировать объект");
+  const locked = drawingObjectLocked(drawing, state.preferences.chartSettings);
+  const label = locked ? t("Разблокировать объект") : t("Заблокировать объект");
   return (
     <button
       className="selected-drawing-lock"
       type="button"
       aria-label={label}
       title={label}
-      aria-pressed={!!drawing.lock || tools.drawingsLocked}
+      aria-pressed={locked}
       disabled={saving}
       onClick={() => {
         setSaving(true);
@@ -43,9 +41,9 @@ export function SelectedDrawingLock() {
           .finally(() => setSaving(false));
       }}
     >
-      <LockIcon locked={!!drawing.lock || tools.drawingsLocked} />
+      <LockIcon locked={locked} />
       <span>{label}</span>
-      {(drawing.lock || tools.drawingsLocked) && <DrawingToolIcon name="check" />}
+      {locked && <DrawingToolIcon name="check" />}
     </button>
   );
 }

@@ -7,11 +7,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createSourceLoader } from "./technical-volume-registration-fixture.mjs";
+import { createSourceLoader, legacyAtrModel } from "./technical-volume-registration-fixture.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const load = createSourceLoader(),
-  core = load("model/technical-indicators/index.js");
+  core = legacyAtrModel(load("model/technical-indicators/index.js"));
 const math = load("model/technical-indicators/channel-average/index.js");
 const selectedPrices = load("model/technical-indicators/channel-average/inputs.js").prices;
 const ids = ["alma", "lsma", "chandelier-exit"];

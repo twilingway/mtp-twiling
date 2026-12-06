@@ -327,7 +327,7 @@ test("production KLine adapter creates VOL once and keeps real dragged height ac
   f.adapter.destroy();
   assert.equal(f.frames.size, 0, "dispose cancels the pending native settlement");
 });
-test("legend collapse exposes an accessible compact count without toggling indicators and follows the dynamic price heading", async () => {
+test("legend starts expanded and persists explicit collapse without toggling indicators or leaving the dynamic price heading", async () => {
   const jsx = (type, props) => ({ type, props });
   const flags = Object.freeze({
     volume: true,
@@ -387,9 +387,15 @@ test("legend collapse exposes an accessible compact count without toggling indic
   });
   const Legend = load("screens/terminal/IndicatorLegend.tsx").IndicatorLegend;
   const initial = Legend();
-  assert.equal(initial.props.children[0].props.hidden, true);
-  assert.equal(initial.props.children[1].props["aria-expanded"], false);
+  assert.equal(initial.props.children[0].props.hidden, false);
+  assert.equal(initial.props.children[1].props["aria-expanded"], true);
   initial.props.children[1].props.onClick();
+  await new Promise(setImmediate);
+  assert.equal(state.preferences.chartSettings.legendCollapsed, true);
+  const savedCollapsed = Legend();
+  assert.equal(savedCollapsed.props.children[0].props.hidden, true);
+  assert.equal(savedCollapsed.props.children[1].props["aria-expanded"], false);
+  savedCollapsed.props.children[1].props.onClick();
   await new Promise(setImmediate);
   assert.equal(state.preferences.chartSettings.legendCollapsed, false);
   const expanded = Legend(),

@@ -1,6 +1,7 @@
 import { t, systemText } from "../../../i18n/messages.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TOOL_NAMES } from "../../../model/drawing-model.js";
+import { drawingObjectLocked, toggledDrawingLock } from "../../../model/drawing-lock.js";
 import { editDrawingAnchors } from "../../../model/drawing-anchor-edit.js";
 import type {
   Drawing,
@@ -48,7 +49,7 @@ function DrawingSettingsForm({
   creationToken?: string | undefined;
   editingToken?: string | undefined;
 }) {
-  const { controller } = useTerminal();
+  const { controller, state } = useTerminal();
   const ref = useRef<HTMLDialogElement>(null);
   const original = useRef(drawing);
   const initialToken = useRef(editingToken);
@@ -65,7 +66,8 @@ function DrawingSettingsForm({
   const [error, setError] = useState("");
   const [colorTarget, setColorTarget] = useState<ColorTarget | null>(null);
   const settings = draft.settings;
-  const drawingLockLabel = draft.lock ? t("Разблокировать объект") : t("Заблокировать объект");
+  const locked = drawingObjectLocked(draft, state.preferences.chartSettings);
+  const drawingLockLabel = locked ? t("Разблокировать объект") : t("Заблокировать объект");
   const close = () => {
     if (token.current)
       (creationToken ? controller.drawingCreation : controller.drawingSettings).cancel(
@@ -105,7 +107,7 @@ function DrawingSettingsForm({
     setDraft((previous) => ({ ...previous, settings: { ...previous.settings, [key]: value } }));
   const point = (index: number, patch: Partial<DrawingPoint>) =>
     setDraft((previous) =>
-      previous.lock
+      drawingObjectLocked(previous, state.preferences.chartSettings)
         ? previous
         : {
             ...previous,
@@ -188,10 +190,15 @@ function DrawingSettingsForm({
             className="selected-drawing-lock"
             aria-label={drawingLockLabel}
             title={drawingLockLabel}
-            aria-pressed={!!draft.lock}
-            onClick={() => setDraft((previous) => ({ ...previous, lock: !previous.lock }))}
+            aria-pressed={locked}
+            onClick={() =>
+              setDraft((previous) => ({
+                ...previous,
+                ...toggledDrawingLock(previous, state.preferences.chartSettings)
+              }))
+            }
           >
-            <LockIcon locked={!!draft.lock} />
+            <LockIcon locked={locked} />
           </button>
           <button type="button" aria-label={t("Закрыть настройки")} onClick={close}>
             ×
@@ -248,7 +255,7 @@ function DrawingSettingsForm({
             points={draft.points}
             point={point}
             setError={setError}
-            disabled={!!draft.lock}
+            disabled={locked}
           />
         </section>
         <section data-settings-page="visibility" hidden={tab !== "visibility"}>

@@ -6,6 +6,7 @@ import { okxNativeInterval } from "../../services/providers/okx/market.js";
 import { cameraCurrent, subscribeCamera } from "./controller-camera-sync.js";
 import type { TerminalController } from "./controller.js";
 import type { WorkspaceSync, WorkspaceSyncIntent } from "./workspace-sync.js";
+import { linkedBarIndex } from "../../charts/layout-link.js";
 
 interface Binding {
   owner: string;
@@ -14,6 +15,7 @@ interface Binding {
 }
 
 const bindings = new WeakMap<TerminalController, Binding>();
+const publishingCrosshair = new WeakSet<TerminalController>();
 
 function currentBinding(controller: TerminalController) {
   const binding = bindings.get(controller);
@@ -78,6 +80,14 @@ export function registerWorkspaceSync(
     setCrosshair: (timestamp) => {
       if (timestamp === null) controller.chart?.setLinkedCrosshair?.(null);
       else readyChart()?.setLinkedCrosshair?.(timestamp);
+      // The source is clearing synthetic ownership after publishing its own native hover.
+      if (!current() || publishingCrosshair.has(controller)) return;
+      const state = controller.getSnapshot(),
+        index =
+          timestamp === null || !readyChart()
+            ? null
+            : linkedBarIndex(state.candles, timestamp, state.preferences.timeframe);
+      controller.setCrosshair(index === null ? null : (state.candles[index] ?? null));
     },
     setViewport: (viewport) => readyChart()?.setLinkedTimeWindow?.(viewport)
   });
@@ -109,5 +119,11 @@ export function publishWorkspaceCrosshair(
   timestamp: number | null
 ) {
   const binding = currentBinding(controller);
-  if (binding) binding.workspace.publishCrosshair(binding.slot, timestamp);
+  if (!binding) return;
+  publishingCrosshair.add(controller);
+  try {
+    binding.workspace.publishCrosshair(binding.slot, timestamp);
+  } finally {
+    publishingCrosshair.delete(controller);
+  }
 }
