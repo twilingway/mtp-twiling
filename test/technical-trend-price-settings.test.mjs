@@ -1,4 +1,5 @@
 import {
+  EXPECTED_COMPUTED_IDS,
   EXPECTED_LIBRARY_COUNT,
   EXPECTED_TECHNICAL_COUNT
 } from "./technical-registry-expectation.mjs";
@@ -195,14 +196,30 @@ test("actual local library exposes the reviewed technical set and4 scripts; avai
         "screens/terminal/indicator-menu-actions.js": { changeMenuIndicator: () => {} }
       });
     const tree = reader("screens/terminal/TerminalIndicatorLibrary.js").TerminalIndicatorLibrary();
+    const { technicalDefinitionForCatalog } = reader("model/technical-indicators/catalog.js");
     assert.equal(tree.props.entries.filter((e) => e.available).length, EXPECTED_LIBRARY_COUNT);
     assert.equal(
-      tree.props.entries.filter((e) => e.available && e.category === "technicals").length,
+      tree.props.entries.filter(
+        (entry) =>
+          entry.available &&
+          (technicalDefinitionForCatalog(entry.id) || entry.id === "Volume@tv-basicstudies")
+      ).length,
       EXPECTED_TECHNICAL_COUNT
     );
-    assert.equal(
-      tree.props.entries.filter((e) => e.available && e.category === "scripts").length,
-      4
+    assert.deepEqual(
+      tree.props.entries
+        .filter((entry) => entry.available)
+        .map((entry) => technicalDefinitionForCatalog(entry.id))
+        .filter(Boolean)
+        .sort(),
+      [...EXPECTED_COMPUTED_IDS].sort()
+    );
+    assert.deepEqual(
+      tree.props.entries
+        .filter((entry) => entry.available && entry.category === "scripts")
+        .map((entry) => entry.id)
+        .sort(),
+      ["MTP;Independent", "mtpAll", "mtp160", "mtp440", "mtp640"].sort()
     );
   }
 });

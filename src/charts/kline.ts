@@ -6,11 +6,10 @@ import { MtpModel, activeMtpPeriods } from "../model/mtp.js";
 import { TIMEFRAMES } from "../model/history-codec.js";
 import type { Candle, ChartView, DrawingPoint } from "../model/types.js";
 import { logicalForTime } from "./adapter.js";
-import { createDrawingInverse } from "./drawing-inverse-projection.js";
 import { chartPriceFormat } from "./price-format.js";
 import type { ChartAdapter, ChartOptions } from "./adapter.js";
-import { beginKlinePan, freezeKlinePriceScale } from "./kline-price-scale.js";
-import { focusRange } from "./navigation.js";
+import { beginKlinePan } from "./kline-price-scale.js";
+import { focusKlineDrawingPoints } from "./kline-drawing-focus.js";
 import { PendingChartView } from "./view-camera.js";
 import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
 import { measurePriceAxisLabels } from "./price-axis-layout.js";
@@ -33,7 +32,7 @@ import { UserCameraEvents } from "./camera-events.js";
 import {
   registerKlineDrawingIndicators,
   bindKlineDrawingIndicators,
-  redrawKlineDrawingIndicator,
+  attachKlineDrawingPanes,
   disposeKlineDrawingContext
 } from "./kline-drawing-indicators.js";
 import type { KlineDrawingContext } from "./kline-drawing-indicators.js";
@@ -50,6 +49,8 @@ import {
 import { selectionZoomBounds } from "./selection-zoom.js";
 import { klineBarStyle, klineMainStyle } from "./kline-main-style.js";
 import { attachKlineAxisTouch } from "./kline-axis-touch.js";
+import { klineDrawingSpaces, klineNativePaneId } from "./kline-drawing-spaces.js";
+import { paintKlineDrawingFront } from "./kline-drawing-front.js";
 
 export function makeKline(options: ChartOptions): ChartAdapter {
   const camera = new UserCameraEvents(options);
@@ -66,6 +67,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   const candleStyle = klineMainStyle(settings);
   const lastPrice = klineLastPrice(settings);
   const model = new MtpModel();
+  let technical: ReturnType<typeof klineTechnical> | undefined;
+  let stopFrontProjection: ReturnType<typeof attachKlineFrontProjection> | undefined;
   if (settings.indicatorOptions) model.styles = settings.indicatorOptions;
   model.styleKey = indicators.mtpAll ? "mtpAll" : undefined;
   registerKlineDrawingIndicators();
@@ -142,7 +145,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     () => chart.getSize("candle_pane", DomPosition.Main) ?? { width: 0, height: 0 },
     paintFront,
     measurePriceAxisLabels(container, fontSize),
-    priceAxis.reserve
+    priceAxis.reserve,
+    (binding) => drawingSpaces.resolve(binding)
   );
   const detachCalendarXAxis = attachCalendarXAxis(
     chart,
@@ -159,6 +163,15 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   const front = document.createElement("canvas");
   front.className = "foreground-canvas";
   container.parentElement?.append(front);
+  const drawingSpaces = klineDrawingSpaces(
+    chart,
+    options,
+    () => data,
+    () => technical?.drawingOutputs() ?? [],
+    () => priceFormat,
+    () => !live.retired
+  );
+  drawingContext.spaces = drawingSpaces.all;
   function toPixel(point: Partial<Point>, absolute = true): Partial<Coordinate> {
     const result = chart!.convertToPixel([point], { paneId: "candle_pane", absolute });
     return Array.isArray(result) ? (result[0] ?? {}) : result;
@@ -168,12 +181,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     return Array.isArray(result) ? (result[0] ?? {}) : result;
   }
   function pointToPixel(point: DrawingPoint) {
-    if (!chart) return null;
-    const pixel = toPixel({
-      dataIndex: logicalForTime(data, point.timestamp, TIMEFRAMES[timeframe].ms),
-      value: point.value
-    });
-    return pixel.x == null || pixel.y == null ? null : { x: pixel.x, y: pixel.y };
+    return drawingSpaces.resolve()?.pointToPixel(point) ?? null;
   }
   function paintFront() {
     if (!chart) return;
@@ -181,27 +189,15 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     if (!size) return;
     priceAxis.reposition();
     if (data.length) priceAxis.refreshRange(priceFormat.precision, size.height);
-    const dpr = devicePixelRatio || 1,
-      width = Math.round(size.width * dpr),
-      height = Math.round(size.height * dpr);
-    if (front.width !== width || front.height !== height) {
-      front.width = width;
-      front.height = height;
-      front.style.width = `${size.width}px`;
-      front.style.height = `${size.height}px`;
-    }
-    const ctx = front.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, size.width, size.height);
-    lastPrice.paint(
-      ctx,
-      data.at(-1),
-      size.width,
-      size.height,
-      (bar) => pointToPixel({ timestamp: bar.timestamp, value: bar.close })?.y
+    paintKlineDrawingFront(front, drawingSpaces.all(), options.paint, (ctx, width, height) =>
+      lastPrice.paint(
+        ctx,
+        data.at(-1),
+        width,
+        height,
+        (bar) => pointToPixel({ timestamp: bar.timestamp, value: bar.close })?.y
+      )
     );
-    options.paint(ctx, size.width, size.height, pointToPixel, "front");
   }
   const resize = attachKlineResponsiveResize(chart, container, camera, (apply) => {
     if (!apply(!live.retired)) return;
@@ -265,6 +261,11 @@ export function makeKline(options: ChartOptions): ChartAdapter {
   });
   initializeKlineIndicators(chart, options, volumeLayout.height());
   bindKlineDrawingIndicators(chart, drawingContext);
+  const drawingPanes = attachKlineDrawingPanes(
+    chart,
+    drawingContext,
+    () => technical?.metrics() ?? []
+  );
   volumeLayout.apply();
   const detachCanvasResize = attachKlineCanvasResize(chart, priceAxis.size, priceAxis.width);
   const navigation = klineNavigation(
@@ -400,6 +401,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
         paintFront();
     },
     pointToPixel,
+    drawingSpace: drawingSpaces.resolve,
+    drawingSpaceAt: (x, y) => drawingSpaces.at(x, y),
     ...indicatorPointReaders(() => ({ owner: technical, retired: live.retired })),
     getLegacyIndicatorValues: (timestamp) =>
       live.retired
@@ -424,30 +427,8 @@ export function makeKline(options: ChartOptions): ChartAdapter {
       );
     },
     beginPan: (start) => beginKlinePan(chart, start),
-    focusPoints(points) {
-      const size = chart.getSize("candle_pane", DomPosition.Main);
-      if (!size || !points.length) return;
-      const pixels = points.flatMap((point) => {
-        const pixel = pointToPixel(point);
-        return pixel ? [pixel.x] : [];
-      });
-      const target = focusRange(pixels, { from: 0, to: size.width });
-      if (target) {
-        freezeKlinePriceScale(chart);
-        chart.scrollByDistance(-target.from, 0);
-        paintFront();
-      }
-    },
-    pixelToPoint: createDrawingInverse(
-      () => data,
-      TIMEFRAMES[timeframe].ms,
-      () => chart.getSize("candle_pane", DomPosition.Main),
-      (x, y) => {
-        const point = fromPixel({ x, y });
-        return [point.dataIndex, point.value];
-      },
-      (index) => toPixel({ dataIndex: index }).x
-    ),
+    focusPoints: (points) => focusKlineDrawingPoints(chart, points, pointToPixel, paintFront),
+    pixelToPoint: (x, y, settings) => drawingSpaces.resolve()?.pixelToPoint(x, y, settings) ?? null,
     plotSize() {
       const size = chart.getSize("candle_pane", DomPosition.Main);
       return {
@@ -465,15 +446,18 @@ export function makeKline(options: ChartOptions): ChartAdapter {
       }
     },
     redrawDrawings() {
-      redrawKlineDrawingIndicator(chart, drawingContext);
+      drawingPanes.redraw();
       paintFront();
     },
     destroy() {
       stopAxisTouch();
       priceAxis.dispose();
-      stopFrontProjection();
+      stopFrontProjection?.();
+      stopFrontProjection = undefined;
       axisLabels.dispose();
+      drawingPanes.dispose();
       technical?.dispose();
+      technical = undefined;
       disposeKlineDrawingContext(drawingContext);
       detachCanvasResize();
       volumeLayout.dispose();
@@ -484,7 +468,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     }
   };
   const live = camera.wrap(adapter);
-  const technical = klineTechnical(
+  technical = klineTechnical(
     chart,
     options,
     () => !live.retired,
@@ -492,11 +476,25 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     volumeLayout.apply,
     detachCanvasResize.refresh,
     () => {
+      drawingPanes.refresh();
+      stopFrontProjection?.refresh();
+      axisLabels.refreshDrawings();
       priceAxis.refresh();
       paintFront();
+    },
+    () => {
+      drawingPanes.clearLower();
+      stopFrontProjection?.clearLower();
+      axisLabels.clearLowerDrawings();
     }
   );
   technical.update(options.technicalIndicators ?? [], options.technicalPaneLayout);
-  const stopFrontProjection = attachKlineFrontProjection(chart, paintFront, () => !live.retired);
+  drawingPanes.refresh();
+  stopFrontProjection = attachKlineFrontProjection(
+    chart,
+    paintFront,
+    () => !live.retired,
+    () => (technical?.metrics() ?? []).map((space) => klineNativePaneId(space.key))
+  );
   return live;
 }

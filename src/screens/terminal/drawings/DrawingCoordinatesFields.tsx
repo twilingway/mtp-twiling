@@ -6,7 +6,7 @@ import {
   priceStepDecimals,
   roundPriceToStep
 } from "../../../charts/price-format.js";
-import type { DrawingPoint } from "../../../model/types.js";
+import type { DrawingBinding, DrawingPoint } from "../../../model/types.js";
 import { TIMEFRAMES } from "../../../model/history-codec.js";
 import { selectedMarketRow } from "../../../model/selected-instrument.js";
 import { dateTimeInput, parseDateTimeInput } from "../../../i18n/datetime-input.js";
@@ -55,16 +55,20 @@ export function DrawingCoordinatesFields({
   points,
   point,
   setError,
+  binding,
   disabled = false
 }: {
   points: DrawingPoint[];
   point: (index: number, patch: Partial<DrawingPoint>) => void;
   setError: (message: string) => void;
+  binding?: DrawingBinding | undefined;
   disabled?: boolean;
 }) {
   const { state } = useTerminal();
   const interval = TIMEFRAMES[state.preferences.timeframe].ms;
-  const priceStep = nativePriceStep(selectedMarketRow(state.rows, state.preferences));
+  const priceStep = binding
+    ? null
+    : nativePriceStep(selectedMarketRow(state.rows, state.preferences));
   const inputZone = intradayTimeframe(state.preferences.timeframe)
     ? resolveTimeZone(state.preferences.timeZone)
     : "UTC";

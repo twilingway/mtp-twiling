@@ -112,6 +112,7 @@ export interface CatalogExpansionParameters
 export type NumericValue = number | null;
 export type NumericSeries = readonly NumericValue[];
 export type TechnicalIndicatorId =
+  | "mtp"
   | "sma"
   | "ema"
   | "rsi"
@@ -165,6 +166,7 @@ export interface TechnicalBar {
 }
 export interface TechnicalParameters
   extends ChannelPriceParameters, RelativeRegisteredParameters, CatalogExpansionParameters {
+  mtp: { source: PriceSource; preset: "mtp160" | "mtp440" | "mtp640" | "mtpAll" };
   "keltner-channels": KeltnerParameters;
   "parabolic-sar": { start: number; increment: number; maximum: number };
   supertrend: { atrLength: number; factor: number };
@@ -249,6 +251,7 @@ export interface OutputStyle {
   lineStyle?: "solid" | "dashed" | "dotted";
   plotStyle?: TechnicalPlotStyle;
   priceLine?: boolean;
+  priceLineColor?: string;
 }
 export type TechnicalPlotStyle =
   | "line"
@@ -283,12 +286,18 @@ export type TechnicalIndicatorVisibilityRanges = Partial<
   Record<keyof TechnicalIndicatorVisibility, { min: number; max: number }>
 >;
 export type IndicatorPane = { kind: "overlay" } | { kind: "pane"; id: string };
+export interface IndicatorOutputInput {
+  kind: "indicator-output";
+  instanceId: string;
+  outputId: string;
+}
 export type TechnicalIndicatorInstance = {
   [K in TechnicalIndicatorId]: {
     schemaVersion: 1;
     id: string;
     definitionId: K;
     params: TechnicalParameters[K];
+    input?: IndicatorOutputInput;
     pane: IndicatorPane;
     visible: boolean;
     order: number;
@@ -349,7 +358,9 @@ export interface TechnicalIndicatorResult {
     | "volume-unavailable"
     | "calculation-limit"
     | "external-data-unavailable"
-    | "timeframe-unavailable";
+    | "timeframe-unavailable"
+    | "indicator-source-unavailable"
+    | "indicator-input-incompatible";
   barOffsets?: Readonly<Record<string, number>>;
   priceRegions?: readonly TechnicalPriceDecoration[];
   historyRequirement: TechnicalHistoryRequirement;
@@ -389,6 +400,13 @@ export type LegacyRecursiveHistoryRequirement = {
   convergence: "full-input-dependent";
 };
 export type TechnicalHistoryRequirement =
+  | {
+      kind: "indicator-chain";
+      lookbackBars: null;
+      source: TechnicalHistoryRequirement;
+      transform: TechnicalHistoryRequirement;
+      convergence: "full-input-dependent";
+    }
   | {
       kind: "finite";
       lookbackBars: number;

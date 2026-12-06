@@ -30,6 +30,7 @@ export function lightweightAxisLabels(
   let colors = lastPriceLabelColors(settings);
   let countdown: CandleCountdownLabel | null = null;
   let drawings: DrawingAxisLabels | null = null;
+  let boundTexts: readonly string[] = [];
   const fontSize = settings.scaleFontSize ?? 11;
   const axisBackground = chartBackground(settings);
   const getLastPriceBar = () => lastPriceBar(getData());
@@ -37,7 +38,9 @@ export function lightweightAxisLabels(
     const bar = getLastPriceBar();
     const timer = matchingCountdown(countdown, bar);
     const composite = bar && timer ? [bar.close.toFixed(format().precision), timer] : [];
-    reserveWidth(measure([...composite, ...(drawings?.prices.map(({ text }) => text) ?? [])]));
+    reserveWidth(
+      measure([...composite, ...boundTexts, ...(drawings?.prices.map(({ text }) => text) ?? [])])
+    );
   };
   const primitive = lightweightLastPriceLabel(
     () => {
@@ -115,7 +118,8 @@ export function lightweightAxisLabels(
     },
     setDrawings(next: DrawingAxisLabels | null) {
       if (drawings === next) return;
-      drawings = next;
+      boundTexts = next?.prices.filter((label) => label.binding).map((label) => label.text) ?? [];
+      drawings = next ? { ...next, prices: next.prices.filter((label) => !label.binding) } : null;
       reserveLabels();
       primitive.update();
     }

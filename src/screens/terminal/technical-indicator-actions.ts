@@ -9,6 +9,8 @@ import type {
   TechnicalIndicatorId,
   TechnicalIndicatorInstance
 } from "../../model/technical-indicators/types.js";
+import { validateIndicatorGraph } from "../../model/technical-indicators/input-graph.js";
+import { technicalInputOptions } from "./technical-input-options.js";
 import {
   isTechnicalPaneLayout,
   reorderTechnicalIndicators,
@@ -59,8 +61,14 @@ export function changeTechnicalPreferences(
       const preferences = controller.getSnapshot().preferences,
         patch = transform(preferences);
       if (!patch) return;
-      if (patch.technicalIndicators && !isTechnicalIndicatorInstanceList(patch.technicalIndicators))
-        throw new Error("Некорректные настройки индикатора.");
+      if (patch.technicalIndicators) {
+        if (!validateIndicatorGraph(patch.technicalIndicators))
+          throw new Error(
+            "Источник индикатора несовместим или создаёт цикл. Выберите другой выход."
+          );
+        if (!isTechnicalIndicatorInstanceList(patch.technicalIndicators))
+          throw new Error("Некорректные настройки индикатора.");
+      }
       if (patch.technicalPaneLayout && !isTechnicalPaneLayout(patch.technicalPaneLayout))
         throw new Error("Некорректные настройки панели.");
       const valid = () =>
@@ -74,6 +82,33 @@ export function changeTechnicalPreferences(
     .finally(unsubscribe);
   queues.set(controller, task);
   return task;
+}
+
+/** Source and pane are chosen explicitly; the regular catalog add still uses price inputs. */
+export function addTechnicalIndicatorOnOutput(
+  controller: TerminalController,
+  definition: TechnicalIndicatorId,
+  sourceId: string,
+  outputId: string
+): Promise<void> {
+  return changeTechnicalPreferences(controller, (preferences) => {
+    const instances = preferences.technicalIndicators ?? [];
+    const source = instances.find((item) => item.id === sourceId);
+    if (
+      !source ||
+      !technicalInputOptions(instances, "").some(
+        (option) => option.input.instanceId === sourceId && option.input.outputId === outputId
+      )
+    )
+      throw new Error("Выбранный выход индикатора больше недоступен.");
+    if (instances.length >= 100) throw new Error("Достигнут предел: 100 индикаторов.");
+    const instance = createTechnicalIndicatorInstance(definition, crypto.randomUUID(), {
+      input: { kind: "indicator-output", instanceId: sourceId, outputId },
+      pane: source.pane,
+      order: Math.min(10000, Math.max(-1, ...instances.map((item) => item.order)) + 1)
+    });
+    return { technicalIndicators: [...instances, instance] };
+  });
 }
 
 export function addTechnicalIndicator(

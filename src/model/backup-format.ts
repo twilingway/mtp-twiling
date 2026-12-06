@@ -22,6 +22,8 @@ import { isWatchlistSections, validWatchlistSectionsField } from "./watchlist-se
 import { isTechnicalIndicatorInstanceList } from "./technical-indicators/instances.js";
 import { isTechnicalPaneLayout } from "./technical-indicator-layout.js";
 import { isVolumeAveragePeriod } from "./volume-average.js";
+import { isDrawingBinding } from "./drawing-binding.js";
+import { requiresIndicatorPaneBackupVersion } from "./backup-version.js";
 import type {
   Backup,
   BackupDrawing,
@@ -177,6 +179,7 @@ export function isBackupDrawing(value: unknown): value is BackupDrawing {
         value.settings.text.length <= ANNOTATION_LIMITS.text)) &&
     fields(value, {
       id: string,
+      binding: isDrawingBinding,
       settings: isDrawingSettings,
       title: string,
       visible: boolean,
@@ -440,7 +443,8 @@ function isBackup(value: unknown): value is Backup {
   return (
     isRecord(value) &&
     value.application === "personal-terminal" &&
-    (value.schemaVersion === 1 || value.schemaVersion === 2) &&
+    [1, 2, 3].includes(Number(value.schemaVersion)) &&
+    (value.schemaVersion === 3 || !requiresIndicatorPaneBackupVersion(value)) &&
     validBackupProviders(value) &&
     list(
       (document) =>
@@ -467,7 +471,7 @@ export function validateBackup(input: unknown): Backup {
   if (
     !isRecord(input) ||
     input.application !== "personal-terminal" ||
-    (input.schemaVersion !== 1 && input.schemaVersion !== 2)
+    (input.schemaVersion !== 1 && input.schemaVersion !== 2 && input.schemaVersion !== 3)
   )
     throw new Error("Это не поддерживаемый файл настроек терминала.");
   plain(input);

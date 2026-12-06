@@ -13,6 +13,7 @@ import type {
   TechnicalSupplementalInputs
 } from "./adapter.js";
 import { TechnicalRenderData } from "./technical-render-data.js";
+import type { TechnicalRenderOutput } from "./technical-render-data.js";
 import { hasVisibleAverage, technicalCalculationContext } from "./technical-calculation-context.js";
 import {
   captureTechnicalPaneLayout,
@@ -58,7 +59,8 @@ export function klineTechnical(
   legacyRatio: () => number | null,
   restoreLegacy: () => void = () => {},
   refreshCanvases: () => void = () => {},
-  onSettled: () => void = () => {}
+  onSettled: () => void = () => {},
+  beforePaneReset: () => void = () => {}
 ) {
   const calculation = new TechnicalRenderData(
     technicalCalculationContext(options.timeframe, options.row)
@@ -67,6 +69,7 @@ export function klineTechnical(
   const labels = klineTechnicalLabels(chart, options.container, alive);
   let groups: TechnicalIndicatorGroup[] = [],
     paneOrder: string[] = [];
+  let drawingOutputs: readonly TechnicalRenderOutput[] = [];
   let instances: readonly TechnicalIndicatorInstance[] = [],
     layout: readonly TechnicalPanePreference[] = [],
     focus: TechnicalPaneFocus | null = null;
@@ -205,11 +208,13 @@ export function klineTechnical(
     if (hasVisibleAverage(instances)) readViewport();
     const complete = nativeSettled(weakSettlement, ++settlement.revision);
     const compiled = calculation.compile(instances, expandedFocusedTechnicalPane(layout, focus));
+    drawingOutputs = compiled.outputs;
     calendar.update(compiled.priceRegions);
     labels.update(compiled.outputs);
     groups = compiled.groups;
     const nextOrder = groups.filter((group) => group.key !== "price").map((group) => group.key);
     const resetLower = nextOrder.join("\0") !== paneOrder.join("\0");
+    if (resetLower) beforePaneReset();
     paneOrder = nextOrder;
     members.update(compiled, complete, resetLower);
     refreshCanvases();
@@ -223,6 +228,7 @@ export function klineTechnical(
     options.onIndicatorValuesChanged?.();
   }
   return {
+    drawingOutputs: () => drawingOutputs,
     valuesAt: (timestamp: number) => calculation.valuesAt(timestamp),
     dataWindowValuesAt: (timestamp: number) => calculation.dataWindowValuesAt(timestamp),
     pointAt(timestamp: number, instanceId: string, outputId: string) {
@@ -294,6 +300,7 @@ export function klineTechnical(
       layout = [];
       groups = [];
       paneOrder = [];
+      drawingOutputs = [];
     }
   };
 }

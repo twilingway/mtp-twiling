@@ -8,7 +8,7 @@ export interface BackupExportOptions {
 
 /** Older Drive readers reject this field before replacing a head they cannot fully support. */
 export function withRequiredProviders(backup: Backup): Backup {
-  if (backup.schemaVersion !== 2 || backup.requiredProviders) return backup;
+  if (backup.schemaVersion < 2 || backup.requiredProviders) return backup;
   const isOkx = (id: unknown) => providerRefFromId(id)?.provider === "okx";
   const layout = backup.layout;
   const containsOkx =

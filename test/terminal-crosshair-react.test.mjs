@@ -81,9 +81,21 @@ function nullContainer() {
 
 test("ReactDOM subscribers avoid crosshair-only commits while explicit OHLC hover stays live", async (t) => {
   const savedWindow = globalThis.window;
+  const savedDocument = globalThis.document;
   const savedActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  const container = nullContainer();
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = { event: undefined, HTMLIFrameElement: class {} };
+  globalThis.document = container.ownerDocument;
+  globalThis.window = {
+    event: undefined,
+    HTMLIFrameElement: class {},
+    matchMedia: (media) => ({
+      media,
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {}
+    })
+  };
   const f = fixture("corner"),
     counts = {},
     latest = {};
@@ -108,7 +120,7 @@ test("ReactDOM subscribers avoid crosshair-only commits while explicit OHLC hove
     Watchlist({ chartEditor: f.controller });
     return null;
   }
-  const root = createRoot(nullContainer());
+  const root = createRoot(container);
   const tracked = (id, Component) =>
     React.createElement(
       React.Profiler,
@@ -133,6 +145,11 @@ test("ReactDOM subscribers avoid crosshair-only commits while explicit OHLC hove
             tracked("watchlist", WatchlistReader)
           ])
         )
+      );
+      assert.deepEqual(
+        counts,
+        { default: 1, explicit: 1, editor: 1, ohlc: 1, watchlist: 1 },
+        "All subscribers must commit their initial mount before crosshair measurements"
       );
       const initial = { ...counts };
       for (let index = 0; index < 100; index++)
@@ -182,6 +199,8 @@ test("ReactDOM subscribers avoid crosshair-only commits while explicit OHLC hove
     await new Promise(setImmediate);
     if (savedWindow === undefined) delete globalThis.window;
     else globalThis.window = savedWindow;
+    if (savedDocument === undefined) delete globalThis.document;
+    else globalThis.document = savedDocument;
     if (savedActEnvironment === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT;
     else globalThis.IS_REACT_ACT_ENVIRONMENT = savedActEnvironment;
   }

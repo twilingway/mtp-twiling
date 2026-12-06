@@ -280,7 +280,9 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
       pixelToPoint: (x, y) => ({ timestamp: x, value: y })
     },
     getSnapshot: () => state,
-    setCrosshair: (bar) => { if (bar === null) crosshairClears++; },
+    setCrosshair: (bar) => {
+      if (bar === null) crosshairClears++;
+    },
     update: (patch) => Object.assign(state, patch),
     setContext(value) {
       if (value) openedMenus.push(value);
@@ -337,6 +339,11 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     "../../model/selected-instrument.js": { selectedMarketRow: () => null },
     "../../charts/navigation.js": load("charts/navigation.ts"),
     "./chart-lifecycle.js": {},
+    "./drawing-space.js": load("screens/terminal/drawing-space.ts"),
+    "./chart-drawing-cursor.js": load("screens/terminal/chart-drawing-cursor.ts"),
+    "./drawing-space-choice.js": {
+      useDrawingSpaceChoice: () => ({ choose: () => undefined, chooser: null })
+    },
     "./drawing-market-context.js": load("screens/terminal/drawing-market-context.ts"),
     "./ChartCanvas.js": {},
     "./visible-drawings.js": load("screens/terminal/visible-drawings.ts"),
@@ -347,6 +354,7 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     "./chart-drawing-drag.js": load("screens/terminal/chart-drawing-drag.ts"),
     "./chart-drawing-hit.js": load("screens/terminal/chart-drawing-hit.ts"),
     "./drawings/AnnotationInlineEditor.js": {},
+    "./drawings/DrawingFinishButton.js": {},
     "./drawings/annotation-edit-policy.js": load(
       "screens/terminal/drawings/annotation-edit-policy.ts"
     ),
@@ -415,18 +423,28 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
     }
   ).outputText;
   class ElementFixture {
-    constructor(interactive = false) { this.interactive = interactive; }
+    constructor(interactive = false) {
+      this.interactive = interactive;
+    }
     closest(selector) {
-      return this.interactive && selector.includes('.indicator-crosshair-tooltip[data-horizontal="true"]') ? this : null;
+      return this.interactive &&
+        selector.includes('.indicator-crosshair-tooltip[data-horizontal="true"]')
+        ? this
+        : null;
     }
   }
   const controlModule = { exports: {} },
     controlSource = ts.transpileModule(
-      readFileSync(new URL("../src/screens/terminal/chart-control-target.ts", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../src/screens/terminal/chart-control-target.ts", import.meta.url),
+        "utf8"
+      ),
       { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
     ).outputText;
   vm.runInThisContext(`(function(module,exports,Element){${controlSource}\n})`)(
-    controlModule, controlModule.exports, ElementFixture
+    controlModule,
+    controlModule.exports,
+    ElementFixture
   );
   modules["./chart-control-target.js"] = controlModule.exports;
   vm.runInThisContext(`(function(require,module,exports,Element){${source}\n})`)(
@@ -471,14 +489,29 @@ test("ChartSurface preserves drawing ownership and routes Ctrl marquee before ca
   surface.props.onWheelCapture(strip);
   surface.props.onKeyDownCapture({ ...strip, key: "ArrowRight" });
   assert.equal(panBegins, 0, "horizontal value-strip scrolling never starts native chart pan");
-  assert.deepEqual(cameraCalls, [], "capture handlers must not open camera interactions before strip bubbling handlers run");
-  assert.equal(inspectionClears, 0, "horizontal strip read/scroll preserves the held crosshair inspection");
-  assert.equal(crosshairClears, 0, "native strip cancellation and ancestor leave must retain the selected candle");
+  assert.deepEqual(
+    cameraCalls,
+    [],
+    "capture handlers must not open camera interactions before strip bubbling handlers run"
+  );
+  assert.equal(
+    inspectionClears,
+    0,
+    "horizontal strip read/scroll preserves the held crosshair inspection"
+  );
+  assert.equal(
+    crosshairClears,
+    0,
+    "native strip cancellation and ancestor leave must retain the selected candle"
+  );
   assert.equal(target.dataset.chartPan, undefined);
   const outside = { ...event(42, 30), clientY: 20 };
   surface.props.onPointerDownCapture(outside);
   surface.props.onPointerCancelCapture(outside);
-  assert.ok(inspectionClears > 0, "a subsequent real canvas-owned gesture still receives cancellation cleanup");
+  assert.ok(
+    inspectionClears > 0,
+    "a subsequent real canvas-owned gesture still receives cancellation cleanup"
+  );
   surface.props.onPointerDownCapture(event(1));
   surface.props.onPointerDownCapture(event(2));
   surface.props.onPointerMoveCapture(event(2, 150));

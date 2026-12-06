@@ -6,6 +6,7 @@ import { useTerminal } from "../context.js";
 import { annotationUsesInlineEditor } from "./annotation-edit-policy.js";
 import { shallowEqual } from "../snapshot-selector.js";
 import type { TerminalState } from "../state.js";
+import { resolveDrawingSpace, localDrawingChart } from "../drawing-space.js";
 
 export function selectAnnotationInlineState(state: TerminalState) {
   return {
@@ -48,7 +49,9 @@ export function AnnotationInlineEditor({ projection }: { projection?: EventTarge
   )
     return null;
   const drawing = draft.drawing,
-    chart = controller.chart,
+    space = resolveDrawingSpace(controller.chart, drawing.binding);
+  if (!space) return null;
+  const chart = localDrawingChart(controller.chart, space),
     size = chart.plotSize();
   const geometry = drawingGeometry(
     drawing,
@@ -59,8 +62,8 @@ export function AnnotationInlineEditor({ projection }: { projection?: EventTarge
   );
   const bounds = geometry?.annotation?.body;
   const width = Math.min(340, size.width - 16);
-  const left = Math.max(8, Math.min(bounds?.left ?? 8, size.width - width - 8));
-  const top = Math.max(8, Math.min(bounds?.top ?? 8, size.height - 190));
+  const left = space.bounds.left + Math.max(8, Math.min(bounds?.left ?? 8, size.width - width - 8));
+  const top = space.bounds.top + Math.max(8, Math.min(bounds?.top ?? 8, size.height - 190));
   const transaction = creation ? controller.drawingCreation : controller.drawingSettings;
   const cancel = () => {
     transaction.cancel(draft.token);
@@ -107,7 +110,7 @@ export function AnnotationInlineEditor({ projection }: { projection?: EventTarge
       className="annotation-inline-editor"
       role="dialog"
       aria-label={t("Редактировать текст")}
-      style={{ left, top, width }}
+      style={{ left, top, width, maxHeight: Math.max(40, size.height - 16), overflowY: "auto" }}
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();

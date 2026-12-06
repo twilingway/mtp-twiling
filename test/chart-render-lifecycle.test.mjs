@@ -10,14 +10,20 @@ const root = fileURLToPath(new URL("../src/", import.meta.url));
 function sourceModules(overrides) {
   const modules = new Map(),
     context = vm.createContext({
-      console, Map, Date, Math, Promise, structuredClone,
+      console,
+      Map,
+      Date,
+      Math,
+      Promise,
+      structuredClone,
       window: { matchMedia: (query) => ({ media: query, matches: false }) }
     });
   function load(relative) {
     if (Object.hasOwn(overrides, relative)) return overrides[relative];
     const file = path.resolve(root, relative).replace(/\.js$/, ".ts"),
       key = path.relative(root, file).replaceAll(path.sep, "/");
-    if (key === "services/storage-v2.ts" && Object.hasOwn(overrides, "services/storage.ts")) return overrides["services/storage.ts"];
+    if (key === "services/storage-v2.ts" && Object.hasOwn(overrides, "services/storage.ts"))
+      return overrides["services/storage.ts"];
     if (Object.hasOwn(overrides, key)) return overrides[key];
     if (modules.has(file)) return modules.get(file).exports;
     const module = { exports: {} };
@@ -40,7 +46,8 @@ function sourceModules(overrides) {
 
 test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings redraws it and native appearance still updates", async () => {
   const cells = [],
-    listeners = new Set(), metadata = [],
+    listeners = new Set(),
+    metadata = [],
     adapters = [],
     paints = [],
     layoutWrites = [],
@@ -54,9 +61,12 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
     savedView,
     nearStarts = 0,
     crosshairs = 0,
-    valueNotifications = 0;
+    valueNotifications = 0,
+    redraws = 0;
   let releaseFirstView;
-  const firstView = new Promise(resolve => { releaseFirstView = resolve; });
+  const firstView = new Promise((resolve) => {
+    releaseFirstView = resolve;
+  });
   const equal = (a, b) =>
     a && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
   const hooks = {
@@ -104,7 +114,10 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
     chart: null,
     sessionKey: () => null,
     getSnapshot: () => state,
-    subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     setPreferences: async (patch, _reload, valid) => {
       await Promise.resolve();
       if (valid && !valid()) return;
@@ -124,7 +137,11 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
   function factory(options) {
     const beforeConstruction = valueNotifications;
     options.onIndicatorValuesChanged();
-    assert.equal(valueNotifications, beforeConstruction, "factory-time callbacks cannot publish before their adapter is assigned");
+    assert.equal(
+      valueNotifications,
+      beforeConstruction,
+      "factory-time callbacks cannot publish before their adapter is assigned"
+    );
     let currentView = camera,
       pendingView = null,
       hasData = false;
@@ -141,13 +158,22 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
         options.onIndicatorValuesChanged();
       },
       updateBar() {},
-      updateTechnicalIndicators: (instances, layout) => technicalUpdates.push({ instances, layout }),
-      updatePriceFormat(value) { metadata.push(value); },
+      updateTechnicalIndicators: (instances, layout) =>
+        technicalUpdates.push({ instances, layout }),
+      updatePriceFormat(value) {
+        metadata.push(value);
+      },
       setView(view) {
         if (hasData) currentView = view;
         else pendingView = view;
       },
-      redrawDrawings: () => options.paint({}, 800, 500, () => null, "back"),
+      pointToPixel: () => null,
+      pixelToPoint: () => null,
+      plotSize: () => ({ width: 800, height: 500 }),
+      redrawDrawings: () => {
+        redraws++;
+        options.paint({}, 800, 500, () => null, "back");
+      },
       destroy: () => {
         destroyed++;
       }
@@ -209,29 +235,51 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
     await render();
   }
   await render();
-  assert.equal(controller.chart,null,"native factory is still awaiting its view");
-  state={...state,rows:state.rows.map(row=>({...row,step:.005}))};
-  await render();releaseFirstView();await new Promise(setImmediate);
+  assert.equal(controller.chart, null, "native factory is still awaiting its view");
+  state = { ...state, rows: state.rows.map((row) => ({ ...row, step: 0.005 })) };
+  await render();
+  releaseFirstView();
+  await new Promise(setImmediate);
   const original = controller.chart,
     canvas = original.canvas;
-  assert.ok(valueNotifications > 0, "closed-market initialization publishes after its assigned adapter receives data");
+  assert.ok(
+    valueNotifications > 0,
+    "closed-market initialization publishes after its assigned adapter receives data"
+  );
   const beforeValues = valueNotifications;
   original.options.onIndicatorValuesChanged();
   assert.equal(valueNotifications, beforeValues + 1);
   original.retired = true;
   original.options.onIndicatorValuesChanged();
-  assert.equal(valueNotifications, beforeValues + 1, "retired adapters cannot refresh current readers");
+  assert.equal(
+    valueNotifications,
+    beforeValues + 1,
+    "retired adapters cannot refresh current readers"
+  );
   original.retired = false;
   controller.chart = {};
   original.options.onIndicatorValuesChanged();
-  assert.equal(valueNotifications, beforeValues + 1, "callbacks from replaced adapter identities are rejected");
+  assert.equal(
+    valueNotifications,
+    beforeValues + 1,
+    "callbacks from replaced adapter identities are rejected"
+  );
   controller.chart = original;
-  assert.equal(metadata.at(-1).step,.005,"latest metadata arriving during async initialization is applied");
-  const loadsBefore=viewLoads,viewBefore=original.getView();
-  state={...state,rows:state.rows.map(row=>({...row,step:.000002}))};
-  listeners.forEach(listener=>listener());await render();
-  assert.equal(metadata.at(-1).step,.000002);assert.equal(controller.chart,original);
-  assert.equal(original.getView(),viewBefore);assert.equal(viewLoads,loadsBefore);assert.equal(adapters.length,1);
+  assert.equal(
+    metadata.at(-1).step,
+    0.005,
+    "latest metadata arriving during async initialization is applied"
+  );
+  const loadsBefore = viewLoads,
+    viewBefore = original.getView();
+  state = { ...state, rows: state.rows.map((row) => ({ ...row, step: 0.000002 })) };
+  listeners.forEach((listener) => listener());
+  await render();
+  assert.equal(metadata.at(-1).step, 0.000002);
+  assert.equal(controller.chart, original);
+  assert.equal(original.getView(), viewBefore);
+  assert.equal(viewLoads, loadsBefore);
+  assert.equal(adapters.length, 1);
   const technicalBeforeVolume = technicalUpdates.length;
   original.options.onIndicatorLayout({ volume: { heightRatio: 0.33 } });
   await new Promise(setImmediate);
@@ -239,14 +287,22 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
   assert.equal(layoutWrites.length, 1);
   assert.equal(state.preferences.indicatorPaneLayout.volume.heightRatio, 0.33);
   assert.equal(controller.chart, original, "pane layout cannot remount the native chart");
-  assert.equal(technicalUpdates.length, technicalBeforeVolume,
-    "legacy volume persistence must not cancel an active technical separator gesture");
-  const instance = load("model/technical-indicators/instances.ts")
-    .createTechnicalIndicatorInstance("rsi", "strength");
+  assert.equal(
+    technicalUpdates.length,
+    technicalBeforeVolume,
+    "legacy volume persistence must not cancel an active technical separator gesture"
+  );
+  const instance = load("model/technical-indicators/instances.ts").createTechnicalIndicatorInstance(
+    "rsi",
+    "strength"
+  );
   state = { ...state, preferences: { ...state.preferences, technicalIndicators: [instance] } };
   await render();
-  assert.equal(technicalUpdates.length, technicalBeforeVolume + 1,
-    "an actual TA input change must still reach the adapter");
+  assert.equal(
+    technicalUpdates.length,
+    technicalBeforeVolume + 1,
+    "an actual TA input change must still reach the adapter"
+  );
   assert.equal(technicalUpdates.at(-1).instances[0].id, "strength");
   for (const flag of ["backupBusy", "importingBackup", "importRecoveryRequired"]) {
     const previous = state[flag];
@@ -327,8 +383,11 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
   assert.equal(controller.chart.canvas, canvas);
   assert.equal(controller.chart.getView(), camera);
   assert.equal(state.chartRevision, 0, "toolbar actions do not invalidate the canvas revision");
+  const beforeHidePaints = paints.length,
+    beforeHideRedraws = redraws;
   await tools({ drawingsHidden: true });
-  assert.equal(paints.at(-1).length, 0);
+  assert.ok(redraws > beforeHideRedraws, "hiding drawings invalidates the native canvas");
+  assert.equal(paints.length, beforeHidePaints, "hidden drawings do not produce paint geometry");
   await tools({ drawingsHidden: false });
   assert.equal(paints.at(-1).join(","), "drawing");
   assert.equal(controller.chart, original);
@@ -343,7 +402,11 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
   assert.equal(adapters.length, 2);
   const replacedValues = valueNotifications;
   original.options.onIndicatorValuesChanged();
-  assert.equal(valueNotifications, replacedValues, "effect cleanup permanently rejects superseded adapter callbacks");
+  assert.equal(
+    valueNotifications,
+    replacedValues,
+    "effect cleanup permanently rejects superseded adapter callbacks"
+  );
   assert.equal(adapters.at(-1).options.indicatorPaneLayout.volume.heightRatio, 0.41);
   assert.equal(adapters.at(-1).options.settings.upColor, "#123456");
   state = {
@@ -381,7 +444,11 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
   outgoing.options.onCrosshair(candles[0]);
   const oldRevisionValues = valueNotifications;
   outgoing.options.onIndicatorValuesChanged();
-  assert.equal(valueNotifications, oldRevisionValues, "old-revision values are rejected even before effect cleanup");
+  assert.equal(
+    valueNotifications,
+    oldRevisionValues,
+    "old-revision values are rejected even before effect cleanup"
+  );
   outgoing.options.onIndicatorLayout({ volume: { heightRatio: 0.7 } });
   assert.equal(layoutWrites.length, 2, "old-revision drag callbacks cannot write after import");
   outgoing.options.paint({}, 800, 500, () => null, "back");
@@ -439,7 +506,11 @@ test("toolbar settings preserve the live adapter/canvas/camera; hiding drawings 
   await render();
   state = { ...state, candles, historyViewReady: true, historyViewFallback: true };
   await render();
-  assert.equal(controller.chart.persistView, false, "fallback cannot save over the previous camera");
+  assert.equal(
+    controller.chart.persistView,
+    false,
+    "fallback cannot save over the previous camera"
+  );
   assert.notEqual(controller.chart.getView(), oldView, "fallback must skip the stored camera");
   state = { ...state, chartRevision: state.chartRevision + 1 };
   await render();

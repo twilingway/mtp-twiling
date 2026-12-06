@@ -18,6 +18,9 @@ import { annotationDefaults, isAnnotationTool } from "../../model/drawing-annota
 import { validCreationDraft } from "./drawing-creation-draft.js";
 import { annotationNeedsCreationEditor } from "./drawings/annotation-edit-policy.js";
 import { stripDrawingPattern } from "../../model/drawing-study-template.js";
+import type { DrawingSpace } from "../../charts/adapter.js";
+import { drawingToolSupportsBinding } from "../../model/drawing-binding-policy.js";
+import { currentDrawingSpace, drawingSpaceAt, localDrawingChart } from "./drawing-space.js";
 
 type PlotPointer = PointerEvent<HTMLDivElement>;
 
@@ -30,7 +33,8 @@ export function drawingHandleRadius(container: HTMLElement, coarse: boolean): nu
 /** Mouse clicks and touch drags share persistent time/price anchors. */
 export function createDrawingInput(
   controller: TerminalController,
-  pointAt: (point: PixelPoint, temporary: boolean) => DrawingPoint | null
+  pointAt: (point: PixelPoint, temporary: boolean, space?: DrawingSpace) => DrawingPoint | null,
+  selectedBinding?: (pixel: PixelPoint) => DrawingSpace | null | undefined
 ) {
   let points: DrawingPoint[] = [];
   let placements: PixelPoint[] = [];
@@ -38,6 +42,17 @@ export function createDrawingInput(
   let stroke: DrawingStrokeSampler | null = null;
   let scope: string | null = null;
   let pointerId: number | null = null;
+  let locked: DrawingSpace | null = null;
+  let lockedChart: TerminalController["chart"] = null;
+  const liveSpace = () =>
+    locked && controller.chart && controller.chart === lockedChart
+      ? currentDrawingSpace(controller.chart, locked)
+      : null;
+  const validSpace = () => !locked || Boolean(liveSpace());
+  const projection = () =>
+    controller.chart && locked
+      ? localDrawingChart(controller.chart, liveSpace() ?? locked)
+      : controller.chart;
   const scopeKey = () => {
     const state = controller.getSnapshot();
     return JSON.stringify([
@@ -61,6 +76,8 @@ export function createDrawingInput(
     stroke = null;
     scope = null;
     pointerId = null;
+    locked = null;
+    lockedChart = null;
     release();
     const current = controller.getSnapshot(),
       draft = current.drawingCreationDraft;
@@ -74,7 +91,7 @@ export function createDrawingInput(
     const templateSettings = template?.settings && stripDrawingPattern(template.settings);
     const first = placements[0],
       end = pixel ?? placements.at(-1),
-      size = isAnnotationTool(tool) ? controller.chart?.plotSize() : undefined;
+      size = isAnnotationTool(tool) ? projection()?.plotSize() : undefined;
     return {
       ...drawingStyle({ name: tool }),
       ...defaults,
@@ -91,8 +108,11 @@ export function createDrawingInput(
           ...templateSettings?.annotation,
           ...(first &&
             size && {
-              screenX: Math.max(0, Math.min(1, first.x / size.width)),
-              screenY: Math.max(0, Math.min(1, first.y / size.height))
+              screenX: Math.max(
+                0,
+                Math.min(1, (first.x - (locked?.bounds.left ?? 0)) / size.width)
+              ),
+              screenY: Math.max(0, Math.min(1, (first.y - (locked?.bounds.top ?? 0)) / size.height))
             }),
           ...(tool === "signpost" &&
             placements.length > 1 &&
@@ -105,19 +125,20 @@ export function createDrawingInput(
   const complete = () => {
     const current = controller.getSnapshot(),
       tool = current.activeTool;
-    if (!tool || scope !== scopeKey()) return cancel();
+    if (!tool || scope !== scopeKey() || !validSpace()) return cancel();
     const template = current.preferences.chartSettings.drawingTemplates?.[`default:${tool}`];
     const candidate: unknown = {
       id: crypto.randomUUID(),
       name: tool,
       ...template,
+      ...(locked?.binding ? { binding: locked.binding } : {}),
       ...(template?.settings && { settings: stripDrawingPattern(template.settings) }),
       points: editDrawingAnchors(
         tool,
         points,
         tool === "signpost" ? points.slice(0, 1) : [...points],
         2,
-        controller.chart
+        projection()
       ),
       settings: settingsFor(tool)
     };
@@ -133,14 +154,15 @@ export function createDrawingInput(
     controller.setPreview({
       id: "preview",
       name: tool,
-      points: editDrawingAnchors(tool, anchors, anchors, 2, controller.chart),
+      ...(locked?.binding ? { binding: locked.binding } : {}),
+      points: editDrawingAnchors(tool, anchors, anchors, 2, projection()),
       settings: settingsFor(tool, pixel)
     });
   };
   const finish = () => {
     const tool = controller.getSnapshot().activeTool;
     if (!tool || !isVertexTool(tool) || points.length < 2) return false;
-    if (scope !== scopeKey()) {
+    if (scope !== scopeKey() || !validSpace()) {
       cancel();
       return false;
     }
@@ -161,7 +183,25 @@ export function createDrawingInput(
       event.stopPropagation();
       if (event.isPrimary === false || capture) return true;
       if (points.length && scope !== scopeKey()) cancel();
-      const point = pointAt(pixel, event.ctrlKey || event.metaKey);
+      if (points.length && !validSpace()) {
+        cancel();
+        return true;
+      }
+      if (!points.length && controller.chart?.drawingSpaceAt) {
+        const selected = selectedBinding?.(pixel);
+        if (selected === null) return true;
+        locked = selected ?? drawingSpaceAt(controller.chart, pixel);
+        lockedChart = controller.chart;
+        if (!locked) return true;
+        if (!drawingToolSupportsBinding(tool, locked.binding)) {
+          controller.notify(
+            t("Инструмент требует ценовых свечей OHLCV и недоступен на шкале индикатора.")
+          );
+          cancel();
+          return true;
+        }
+      }
+      const point = pointAt(pixel, event.ctrlKey || event.metaKey, liveSpace() ?? undefined);
       if (!point) return true;
       if (!points.length) scope = scopeKey();
       pointerId = event.pointerId;
@@ -209,7 +249,11 @@ export function createDrawingInput(
       const tool = controller.getSnapshot().activeTool;
       if (!tool || !points.length) return false;
       if (capture && capture.id !== event.pointerId) return true;
-      const point = pointAt(pixel, event.ctrlKey || event.metaKey);
+      if (!validSpace()) {
+        cancel();
+        return true;
+      }
+      const point = pointAt(pixel, event.ctrlKey || event.metaKey, liveSpace() ?? undefined);
       if (point && stroke) {
         if (stroke.add(point, pixel)) {
           points = stroke.points();
@@ -220,8 +264,12 @@ export function createDrawingInput(
     },
     up(event: PlotPointer, pixel: PixelPoint) {
       if (!capture || capture.id !== event.pointerId) return false;
+      if (!validSpace()) {
+        cancel();
+        return true;
+      }
       const start = capture.start,
-        point = pointAt(pixel, event.ctrlKey || event.metaKey);
+        point = pointAt(pixel, event.ctrlKey || event.metaKey, liveSpace() ?? undefined);
       if (point && Math.hypot(pixel.x - start.x, pixel.y - start.y) >= 6) {
         if (stroke) {
           stroke.add(point, pixel, true);

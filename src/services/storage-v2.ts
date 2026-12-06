@@ -2,7 +2,8 @@ import * as legacy from "./storage.js";
 import { all } from "./storage-db.js";
 import { imageAsset, historyRecord } from "./types.js";
 import { mergeCandles, encodeCandles, decodeCandles } from "../model/history-codec.js";
-import { toBase64, fromBase64 } from "../model/backup-format.js";
+import { toBase64, fromBase64, validateBackup } from "../model/backup-format.js";
+import { isTechnicalIndicatorInstanceList } from "../model/technical-indicators/instances.js";
 import { withRequiredProviders } from "../model/backup-export.js";
 import { providerRefFromId } from "../model/market-provider.js";
 import { physicalOwner, prepareProfileV2 } from "./storage-v2-migration.js";
@@ -50,6 +51,11 @@ export async function loadPreferences(owner = "public") {
   return legacy.loadPreferences(await prepared(owner));
 }
 export async function savePreferences(owner: string, value: ProfilePreferences) {
+  if (
+    value.technicalIndicators !== undefined &&
+    !isTechnicalIndicatorInstanceList(value.technicalIndicators)
+  )
+    throw new Error("Некорректные технические индикаторы.");
   return legacy.savePreferences(await prepared(owner), value);
 }
 export async function loadWatchlist(owner: string) {
@@ -198,15 +204,16 @@ export async function createBackup(
           });
       }
     }
-  return withRequiredProviders({ ...backup, schemaVersion: 2 });
+  return withRequiredProviders(backup);
 }
 export async function importBackup(
   owner: string,
   input: unknown,
   options: BackupImportOptions = {}
 ) {
+  const data = validateBackup(input);
   const receipt = options.restoreRecovery ?? createNativeImportRecovery(owner);
-  return legacy.importBackup(await prepared(owner), input, {
+  return legacy.importBackup(await prepared(owner), data, {
     ...options,
     restoreRecovery: { ...receipt, owner }
   });

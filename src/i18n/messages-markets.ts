@@ -27,8 +27,8 @@ export const marketMessages = {
   "OKX: интервал пока не поддерживается": "OKX: interval is not supported yet",
   "Bybit и OKX · публичные котировки без ключа. Т‑Банк · личный ключ для российских инструментов. USDT-контракт и токенизированная акция не являются обычной акцией.":
     "Bybit and OKX · public quotes without a key. T-Bank · personal key for Russian instruments. USDT contracts and tokenized stocks are not ordinary shares.",
-  "Формат 2: обновите приложение на другом устройстве. Старые данные и синхронизация формата 1 сохраняются отдельно.":
-    "Format 2: update the app on your other devices. Format 1 data and sync remain separate.",
+  "Для переноса обновите приложение на другом устройстве. Старые данные и синхронизация формата 1 сохраняются отдельно.":
+    "Update the app on your other devices before transferring. Format 1 data and sync remain separate.",
   "В другом локальном профиле сохранены публичные инструменты. Существующую разметку этого профиля заменять не будем.":
     "Another local profile has public instruments. Existing annotations in this profile will be preserved.",
   "Добавить недостающие публичные данные": "Add missing public data",

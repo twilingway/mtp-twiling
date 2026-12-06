@@ -35,4 +35,5 @@ export interface WorkspaceWrite {
 export interface WorkspaceMerge {
   writes: WorkspaceWrite[];
   conflicts: WorkspaceMigrationConflict[];
+  indicatorRemaps: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }

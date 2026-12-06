@@ -1,4 +1,5 @@
 import { isProfilePreferences, isRecord, validateBackup } from "../model/backup-format.js";
+import { withPortableBackupVersion } from "../model/backup-version.js";
 import { chartLayout } from "../model/chart-workspace-layout.js";
 import type { WorkspaceMigrationConflict } from "../model/workspace-identity-types.js";
 
@@ -83,13 +84,15 @@ export function validatePresentationEntry(entry: PresentationEntry): void {
   if (!isRecord(value)) throw new Error("Invalid workspace presentation");
   if (entry.key.endsWith(":preferences")) {
     if (!isProfilePreferences(value)) throw new Error("Invalid panel preferences");
-    validateBackup({
-      application: "personal-terminal",
-      schemaVersion: 2,
-      layout: value,
-      drawings: [],
-      images: []
-    });
+    validateBackup(
+      withPortableBackupVersion({
+        application: "personal-terminal",
+        schemaVersion: 2,
+        layout: value,
+        drawings: [],
+        images: []
+      })
+    );
   } else if (entry.key === "mtp:workspace-presentation:device") {
     if (
       typeof value.layoutId !== "string" ||
@@ -122,7 +125,10 @@ export function validatePresentationEntry(entry: PresentationEntry): void {
     }
   }
 }
-export function stagePresentation(owners: readonly string[]): {
+export function stagePresentation(
+  owners: readonly string[],
+  indicatorRemaps: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map()
+): {
   entries: PresentationEntry[];
   conflicts: WorkspaceMigrationConflict[];
 } {
@@ -138,9 +144,33 @@ export function stagePresentation(owners: readonly string[]): {
     for (const key of keys) {
       const target = presentationTarget(key, owner);
       if (!target) continue;
-      const value = storage.getItem(key);
+      let value = storage.getItem(key);
       if (value === null) throw new Error("Workspace presentation changed during migration");
       validatePresentationEntry({ key: target, value });
+      const remaps = indicatorRemaps.get(owner);
+      if (target.endsWith(":preferences") && remaps?.size) {
+        const preferences: unknown = JSON.parse(value);
+        if (!isProfilePreferences(preferences)) throw new Error("Invalid panel preferences");
+        if (preferences.technicalIndicators) {
+          value = JSON.stringify({
+            ...preferences,
+            technicalIndicators: preferences.technicalIndicators.map((indicator) => ({
+              ...indicator,
+              id: remaps.get(indicator.id) ?? indicator.id,
+              ...(indicator.input
+                ? {
+                    input: {
+                      ...indicator.input,
+                      instanceId:
+                        remaps.get(indicator.input.instanceId) ?? indicator.input.instanceId
+                    }
+                  }
+                : {})
+            }))
+          });
+          validatePresentationEntry({ key: target, value });
+        }
+      }
       if (!out.has(target)) out.set(target, value);
       else if (out.get(target) !== value)
         conflicts.push({

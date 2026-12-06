@@ -9,6 +9,7 @@ import {
   isTimeframe
 } from "./types.js";
 import { validateBackup, isDrawing, isChartView, toBase64 } from "../model/backup-format.js";
+import { withPortableBackupVersion } from "../model/backup-version.js";
 import { isInstrumentSymbol, isInstrumentViewKey } from "../model/instrument-symbol.js";
 import { isReservedProviderId, providerRefFromId } from "../model/market-provider.js";
 import { decodeCandles } from "../model/history-codec.js";
@@ -204,7 +205,8 @@ export async function readWorkspaceSource(
     coverage,
     cameras,
     rawHistory,
-    rawCoverage
+    rawCoverage,
+    portableVersion
   ] = await Promise.all([
     requestValue<unknown>(pref.get(`layout:${physical}`)),
     requestValue<unknown>(pref.get(`watchlist:${physical}`)),
@@ -225,7 +227,8 @@ export async function readWorkspaceSource(
       : Promise.resolve([]),
     physical !== owner
       ? requestValue<unknown[]>(tx.objectStore("coverage").getAll(prefix(`${owner}:`)))
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    requestValue<unknown>(pref.get(`portable-schema:${physical}`))
   ]);
   const layoutValue =
     layout === undefined
@@ -244,30 +247,32 @@ export async function readWorkspaceSource(
     if (!image || image.owner !== physical) throw invalid();
     return image;
   });
-  const backup = validateBackup({
-    application: "personal-terminal",
-    schemaVersion: 2,
-    ...(layoutValue === undefined ? {} : { layout: layoutValue }),
-    watchlist: rows,
-    drawings: drawings.map((raw) => {
-      const doc = checkOwner(raw, physical);
-      if (!Array.isArray(doc.items) || !doc.items.every(isDrawing)) throw invalid();
-      return { symbol: doc.symbol, items: doc.items };
-    }),
-    views: views.map((raw) => {
-      const view = checkOwner(raw, physical);
-      return { key: view.viewKey, value: view.value };
-    }),
-    images: assets.map((image) => ({
-      id: image.syncId ?? image.id,
-      symbol: image.symbol,
-      name: image.name,
-      type: image.blob.type,
-      data: "",
-      point: image.point,
-      width: image.width
-    }))
-  });
+  const backup = validateBackup(
+    withPortableBackupVersion({
+      application: "personal-terminal",
+      schemaVersion: object(portableVersion)?.value === 3 ? 3 : 2,
+      ...(layoutValue === undefined ? {} : { layout: layoutValue }),
+      watchlist: rows,
+      drawings: drawings.map((raw) => {
+        const doc = checkOwner(raw, physical);
+        if (!Array.isArray(doc.items) || !doc.items.every(isDrawing)) throw invalid();
+        return { symbol: doc.symbol, items: doc.items };
+      }),
+      views: views.map((raw) => {
+        const view = checkOwner(raw, physical);
+        return { key: view.viewKey, value: view.value };
+      }),
+      images: assets.map((image) => ({
+        id: image.syncId ?? image.id,
+        symbol: image.symbol,
+        name: image.name,
+        type: image.blob.type,
+        data: "",
+        point: image.point,
+        width: image.width
+      }))
+    })
+  );
   // Validate market even when an explicit watchlist takes precedence; never silently discard corruption.
   if (marketValue)
     validateBackup({

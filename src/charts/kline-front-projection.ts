@@ -20,8 +20,9 @@ function contextOf(indicator: Pick<Indicator, "extendData">): ProjectionContext 
 export function attachKlineFrontProjection(
   chart: Pick<Chart, "createIndicator" | "removeIndicator">,
   paint: () => void,
-  live: () => boolean
-): () => void {
+  live: () => boolean,
+  panes: () => readonly string[] = () => ["candle_pane"]
+) {
   if (!registered) {
     registered = true;
     registerIndicator({
@@ -44,11 +45,37 @@ export function attachKlineFrontProjection(
       }
     });
   }
-  const context: ProjectionContext = { paint, live, running: false };
-  chart.createIndicator({ name, extendData: context }, true, { id: "candle_pane" });
-  return () => {
-    if (!context.paint) return;
-    context.paint = null;
-    chart.removeIndicator("candle_pane", name);
+  const context: ProjectionContext = { paint, live, running: false },
+    installed = new Set<string>();
+  const refresh = () => {
+    if (!context.paint || !live()) return;
+    const active = new Set(panes());
+    for (const id of installed)
+      if (!active.has(id)) {
+        chart.removeIndicator(id, name);
+        installed.delete(id);
+      }
+    for (const id of active)
+      if (!installed.has(id)) {
+        installed.add(id);
+        chart.createIndicator({ name, extendData: context }, true, { id });
+      }
   };
+  const clearLower = () => {
+    for (const id of installed)
+      if (id.startsWith("technical:")) {
+        chart.removeIndicator(id, name);
+        installed.delete(id);
+      }
+  };
+  refresh();
+  return Object.assign(
+    () => {
+      if (!context.paint) return;
+      context.paint = null;
+      for (const id of installed) chart.removeIndicator(id, name);
+      installed.clear();
+    },
+    { refresh, clearLower }
+  );
 }

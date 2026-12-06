@@ -90,10 +90,10 @@ test("reviewed definitions retain seven exact volume presets after an unchanged 
   assert.ok(Object.isFrozen(choice.choices));
 });
 
-test("catalog retains all127 entries and exposes the reviewed TA set with exact public IDs/search", () => {
+test("catalog retains the reviewed entries and exposes the TA set with exact public IDs/search", () => {
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
+    assert.equal(entries.length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(entries.filter((entry) => entry.available).length, EXPECTED_TECHNICAL_COUNT);
     for (const [i, publicId] of publicIds.entries()) {
       assert.equal(catalog.technicalDefinitionForCatalog(publicId), ids[i]);

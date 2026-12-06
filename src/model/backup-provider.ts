@@ -27,12 +27,12 @@ export function validRowProvider(value: Record<string, unknown>): boolean {
 /** A v1 reader/writer cannot preserve provider identity; never admit provider payload into v1. */
 export function validBackupProviders(value: Record<string, unknown>): boolean {
   const schema = value.schemaVersion;
-  if (schema !== 1 && schema !== 2) return false;
+  if (schema !== 1 && schema !== 2 && schema !== 3) return false;
   if (schema === 1 && value.requiredProviders !== undefined) return false;
   const visit = (item: unknown): boolean => {
     if (Array.isArray(item)) return item.every(visit);
     if (object(item)) {
-      if (item.providerRef !== undefined && schema !== 2) return false;
+      if (item.providerRef !== undefined && schema === 1) return false;
       return Object.entries(item).every(([key, child]) => {
         // View keys add interval/engine/range suffixes; UID flag keys add an explicit prefix.
         const flagId = key.startsWith("uid:")
@@ -40,12 +40,12 @@ export function validBackupProviders(value: Record<string, unknown>): boolean {
           : key.startsWith("legacy:")
             ? key.slice(7)
             : null;
-        if (isReservedProviderId(flagId) && (schema !== 2 || !providerRefFromId(flagId)))
+        if (isReservedProviderId(flagId) && (schema === 1 || !providerRefFromId(flagId)))
           return false;
         if (isReservedProviderId(child)) {
-          if (key === "key") return schema === 2 && !!providerRefFromViewKey(child);
+          if (key === "key") return schema >= 2 && !!providerRefFromViewKey(child);
           if (key === "uid" || key === "symbol" || key === "instrumentUid")
-            return schema === 2 && providerRefFromId(child) !== null;
+            return schema >= 2 && providerRefFromId(child) !== null;
         }
         return visit(child);
       });

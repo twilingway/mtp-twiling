@@ -31,7 +31,7 @@ const indicator = () => ({
 });
 function payload(kind) {
   const value = backup();
-  if (kind === "envelope3") value.schemaVersion = 3;
+  if (kind === "envelope3") value.schemaVersion = 4;
   if (kind === "instance2") {
     const i = indicator();
     i.schemaVersion = 2;
@@ -172,8 +172,13 @@ async function harness(root, store, recordPatch = {}, automatic = false) {
         }
       },
       "services/restore-recovery-journal.ts": {
-        createNativeImportRecovery: owner => ({owner,operationId:crypto.randomUUID()}),
-        beginRestoreRecovery: async (owner, preserve) => ({version:1,owner,operationId:"fixture-restore",mode:preserve?"shared-runtime":"import"}),
+        createNativeImportRecovery: (owner) => ({ owner, operationId: crypto.randomUUID() }),
+        beginRestoreRecovery: async (owner, preserve) => ({
+          version: 1,
+          owner,
+          operationId: "fixture-restore",
+          mode: preserve ? "shared-runtime" : "import"
+        }),
         completeRestoreRecovery: async () => {}
       }
     },

@@ -79,6 +79,7 @@ export function lightweightLegacy(
     );
   };
   return {
+    volumeSeries: volume,
     orderEntries() {
       return [
         { key: "volume" as const, series: volume },

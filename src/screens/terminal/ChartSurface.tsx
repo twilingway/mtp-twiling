@@ -21,6 +21,7 @@ import { useOhlcInspection } from "./ohlc-inspection-input.js";
 import { OhlcCandleCard } from "./OhlcCandleCard.js";
 import { createDrawingContextSource } from "./chart-drawing-touch.js";
 import { useChartDrawingInput } from "./chart-drawing-input.js";
+import { DrawingFinishButton } from "./drawings/DrawingFinishButton.js";
 import { AnnotationInlineEditor } from "./drawings/AnnotationInlineEditor.js";
 import { createChartDrawingSelection } from "./chart-drawing-selection-bridge.js";
 import { bindNativePan, finishNativePan, type NativePan } from "./chart-native-pan.js";
@@ -28,6 +29,9 @@ import { findChartDrawing } from "./chart-drawing-hit.js";
 import { drawingMarketContext } from "./drawing-market-context.js";
 import { chartControls, valueStripTarget, priceAxisResizeTarget } from "./chart-control-target.js";
 import { createValueStripGesture, plotPointerPixel as pixel } from "./chart-control-target.js";
+import { currentDrawingSpace, drawingSpaceAt, resolveDrawingSpace } from "./drawing-space.js";
+import { setDrawingCursor as cursor, drawingCursorKind } from "./chart-drawing-cursor.js";
+import { useDrawingSpaceChoice } from "./drawing-space-choice.js";
 export { visibleDrawings } from "./visible-drawings.js";
 export { ChartCanvas } from "./ChartCanvas.js";
 
@@ -77,28 +81,19 @@ export function ChartGestures({
     event.preventDefault();
     event.stopPropagation();
   };
-  const cursor = (element: HTMLDivElement, value: string) => {
-    if (value) {
-      element.dataset.objectCursor = value;
-      element.style.setProperty("--drawing-cursor", value);
-    } else {
-      delete element.dataset.objectCursor;
-      element.style.removeProperty("--drawing-cursor");
-    }
-  };
-  const cursorKind = (hasVisibleMarker = false) => {
-    const mode = drawingToolbarSettings(controller.getSnapshot().preferences.chartSettings).cursor;
-    return mode === "arrow"
-      ? "default"
-      : mode === "eraser"
-        ? "cell"
-        : mode === "dot" || mode === "demonstration"
-          ? hasVisibleMarker
-            ? "none"
-            : "default"
-          : "crosshair";
-  };
-  const { drawingInput, drawingPoint } = useChartDrawingInput(controller, state, body, drag);
+  const cursorKind = (visible = false) =>
+    drawingCursorKind(
+      drawingToolbarSettings(controller.getSnapshot().preferences.chartSettings).cursor,
+      visible
+    );
+  const spaceChoice = useDrawingSpaceChoice(controller);
+  const { drawingInput, drawingPoint } = useChartDrawingInput(
+    controller,
+    state,
+    body,
+    drag,
+    spaceChoice.choose
+  );
   const canvasOwns = (id: number) =>
     drag.current?.pointerId === id ||
     pan.current?.pointerId === id ||
@@ -143,9 +138,8 @@ export function ChartGestures({
     if (controller.getSnapshot().drawingCreationDraft) return stop(event);
     const chart = controller.chart;
     if (!chart) return;
-    const p = pixel(event),
-      size = chart.plotSize();
-    if (p.x > size.width || p.y > size.height) return;
+    const p = pixel(event);
+    if (!drawingSpaceAt(chart, p)) return;
     controller.setContext(null);
     if (drawingInput.down(event, p)) return;
     if (event.isPrimary === false) return;
@@ -176,6 +170,8 @@ export function ChartGestures({
     }
     const drawing = controller.getSnapshot().drawings.find((item) => item.id === hit.id);
     if (!drawing || drawingObjectLocked(drawing, settings)) return;
+    const space = resolveDrawingSpace(chart, drawing.binding);
+    if (!space) return;
     stop(event);
     drag.current = {
       id: drawing.id,
@@ -184,7 +180,8 @@ export function ChartGestures({
       ...(hit.controlPixel ? { controlPixel: { ...hit.controlPixel } } : {}),
       start: p,
       original: structuredClone(drawing),
-      pixels: drawing.points.map((point) => chart.pointToPixel(point)),
+      pixels: drawing.points.map((point) => space.pointToPixel(point)),
+      space,
       token: controller.editing.beginGesture(),
       clone: event.ctrlKey || event.metaKey,
       cloneId: null
@@ -199,17 +196,13 @@ export function ChartGestures({
       current = controller.getSnapshot();
     let markerVisible = false;
     if (pointer.current) {
-      const size = chart.plotSize(),
-        mode = drawingToolbarSettings(current.preferences.chartSettings).cursor;
+      const mode = drawingToolbarSettings(current.preferences.chartSettings).cursor;
       const visible =
         !current.activeTool &&
         !pan.current &&
         !drag.current &&
         (mode === "dot" || mode === "demonstration") &&
-        p.x >= 0 &&
-        p.y >= 0 &&
-        p.x <= size.width &&
-        p.y <= size.height;
+        Boolean(drawingSpaceAt(chart, p));
       markerVisible = visible;
       pointer.current.style.display = visible ? "block" : "none";
       pointer.current.style.transform = `translate(${p.x}px,${p.y}px)`;
@@ -225,10 +218,14 @@ export function ChartGestures({
     if (drawingInput.move(event, p)) return;
     const active = drag.current;
     if (active && active.pointerId !== event.pointerId) return;
+    if (active?.space && !currentDrawingSpace(chart, active.space)) {
+      drag.current = null;
+      controller.editing.cancelGesture();
+      return;
+    }
     if (!active || !controller.editing.gestureActive(active.token)) {
       drag.current = null;
-      const size = chart.plotSize(),
-        inPlot = p.x >= 0 && p.y >= 0 && p.x <= size.width && p.y <= size.height;
+      const inPlot = Boolean(drawingSpaceAt(chart, p));
       const hovered = inPlot ? find(p) : null;
       const hoveredId = hovered?.id ?? null;
       if (current.hoveredDrawingId !== hoveredId)
@@ -258,7 +255,7 @@ export function ChartGestures({
       chart,
       drawingPoint,
       step,
-      drawingMarketContext(controller),
+      drawingMarketContext(controller, active.space),
       current.preferences.engine
     );
     if (isDrawing(candidate))
@@ -277,6 +274,16 @@ export function ChartGestures({
     }
     if (!drag.current || drag.current.pointerId !== event.pointerId) return;
     stop(event);
+    if (
+      drag.current.space &&
+      (!controller.chart || !currentDrawingSpace(controller.chart, drag.current.space))
+    ) {
+      drag.current = null;
+      controller.editing.cancelGesture();
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
     const token = drag.current.token;
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
@@ -459,31 +466,13 @@ export function ChartGestures({
       }}
     >
       {children}
+      {state.activeTool && spaceChoice.chooser}
       <span ref={selectionBox} className="chart-selection-box" hidden aria-hidden="true" />
       <AnnotationInlineEditor projection={drawingProjection} />
       {state.activeTool &&
         isVertexTool(state.activeTool) &&
         (state.preview?.points.length ?? 0) >= 2 && (
-          <button
-            type="button"
-            className="drawing-finish"
-            disabled={!drawingInput.canFinish()}
-            style={{
-              position: "absolute",
-              left: 12,
-              top: 48,
-              zIndex: 12,
-              minHeight: 44,
-              padding: "8px 16px"
-            }}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              drawingInput.finish();
-            }}
-          >
-            {t("Завершить рисунок")}
-          </button>
+          <DrawingFinishButton disabled={!drawingInput.canFinish()} finish={drawingInput.finish} />
         )}
       {ohlc.timestamp != null && (
         <OhlcCandleCard timestamp={ohlc.timestamp} drawingProjection={drawingProjection} />

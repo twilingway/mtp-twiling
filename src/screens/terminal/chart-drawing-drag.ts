@@ -8,7 +8,13 @@ import { editDrawingControl } from "../../model/drawing-control-edit.js";
 import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 import type { DrawingEditTarget } from "../../model/drawing-control-types.js";
 import type { DrawingDataContext } from "../../model/drawing-study-geometry.js";
-import type { ChartAdapter } from "../../charts/adapter.js";
+import type { ChartAdapter, DrawingSpace } from "../../charts/adapter.js";
+import {
+  resolveDrawingSpace,
+  localDrawingChart,
+  localDrawingPixel,
+  currentDrawingSpace
+} from "./drawing-space.js";
 import type {
   ChartEngine,
   Drawing,
@@ -22,6 +28,9 @@ export function annotationScreenSettings(
   chart: ChartAdapter | null
 ): Partial<DrawingAnnotationSettings> {
   if (!chart || !drawing.points[0]) return { screenX: 0.5, screenY: 0.3 };
+  const space = resolveDrawingSpace(chart, drawing.binding);
+  if (!space) return { screenX: 0.5, screenY: 0.3 };
+  chart = localDrawingChart(chart, space);
   const first = chart.pointToPixel(drawing.points[0]),
     size = chart.plotSize();
   if (!first) return { screenX: 0.5, screenY: 0.3 };
@@ -53,9 +62,51 @@ export interface DrawingDrag {
   token: number;
   clone: boolean;
   cloneId: string | null;
+  space?: DrawingSpace;
 }
 
 export function dragChartDrawing(
+  active: DrawingDrag,
+  pixel: PixelPoint,
+  chart: ChartAdapter,
+  drawingPoint: (
+    pixel: PixelPoint,
+    temporary: boolean,
+    space?: DrawingSpace
+  ) => DrawingPoint | null,
+  step: number | null,
+  market?: DrawingDataContext,
+  engine?: ChartEngine
+): Drawing | null {
+  if (active.space) {
+    const space = currentDrawingSpace(chart, active.space);
+    if (!space) return null;
+    return dragLocalChartDrawing(
+      {
+        ...active,
+        start: localDrawingPixel(space, active.start),
+        ...(active.controlPixel
+          ? { controlPixel: localDrawingPixel(space, active.controlPixel) }
+          : {}),
+        pixels: active.pixels.map((point) => point && localDrawingPixel(space, point))
+      },
+      localDrawingPixel(space, pixel),
+      localDrawingChart(chart, space),
+      (point, temporary) =>
+        drawingPoint(
+          { x: point.x + space.bounds.left, y: point.y + space.bounds.top },
+          temporary,
+          space
+        ),
+      space.binding ? null : step,
+      market,
+      engine
+    );
+  }
+  return dragLocalChartDrawing(active, pixel, chart, drawingPoint, step, market, engine);
+}
+
+function dragLocalChartDrawing(
   active: DrawingDrag,
   pixel: PixelPoint,
   chart: ChartAdapter,

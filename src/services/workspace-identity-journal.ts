@@ -1,6 +1,7 @@
 import { db, get, put, transaction } from "./storage-db.js";
 import { requestValue } from "./storage-guest-records.js";
 import { isRecord, validateBackup } from "../model/backup-format.js";
+import { withPortableBackupVersion } from "../model/backup-version.js";
 import { normalizeLocalProfileSelection } from "./types.js";
 import { DEVICE_PHYSICAL_OWNER, mergeDeviceWorkspace } from "../model/workspace-identity.js";
 import { DEVICE_OWNER } from "../model/workspace-identity-types.js";
@@ -136,14 +137,16 @@ async function finishJournal(journal: Journal): Promise<DeviceWorkspaceBinding> 
       !Number.isFinite(market.value.at)
     )
       throw new Error("Canonical workspace baseline is invalid");
-    validateBackup({
-      application: "personal-terminal",
-      schemaVersion: 2,
-      drawings: [],
-      images: [],
-      layout: normalizeLocalProfileSelection(layout.value),
-      watchlist: watchlist.value
-    });
+    validateBackup(
+      withPortableBackupVersion({
+        application: "personal-terminal",
+        schemaVersion: 2,
+        drawings: [],
+        images: [],
+        layout: normalizeLocalProfileSelection(layout.value),
+        watchlist: watchlist.value
+      })
+    );
     validateBackup({
       application: "personal-terminal",
       schemaVersion: 2,
@@ -225,8 +228,11 @@ export async function prepareDeviceWorkspace(
         .filter((source) => source !== selected)
         .sort((a, b) => a.owner.localeCompare(b.owner))
     ];
-    const presentation = stagePresentation(ordered.map((source) => source.owner));
     const merge = mergeDeviceWorkspace(ordered);
+    const presentation = stagePresentation(
+      ordered.map((source) => source.owner),
+      merge.indicatorRemaps
+    );
     const cloud = await chooseCloudOwner(selected.owner, discovery.keys);
     const unbound = preservedUnboundV1();
     const unboundCount = unbound.preferences + unbound.drawings;

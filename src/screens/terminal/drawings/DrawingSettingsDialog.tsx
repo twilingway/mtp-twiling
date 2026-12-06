@@ -23,6 +23,7 @@ import { DrawingVisibilityFields } from "./DrawingVisibilityFields.js";
 import { LockIcon } from "../VisibilityIcon.js";
 import { annotationScreenSettings } from "../chart-drawing-drag.js";
 import { retainDrawingPattern } from "../../../model/drawing-study-template.js";
+import { resolveDrawingSpace, localDrawingChart } from "../drawing-space.js";
 
 export function DrawingSettingsDialog() {
   const { state } = useTerminal();
@@ -116,7 +117,12 @@ function DrawingSettingsForm({
               previous.points,
               previous.points.map((value, i) => (i === index ? { ...value, ...patch } : value)),
               index,
-              controller.chart
+              controller.chart && resolveDrawingSpace(controller.chart, previous.binding)
+                ? localDrawingChart(
+                    controller.chart,
+                    resolveDrawingSpace(controller.chart, previous.binding)!
+                  )
+                : null
             )
           }
     );
@@ -252,6 +258,7 @@ function DrawingSettingsForm({
         </section>
         <section data-settings-page="coordinates" hidden={tab !== "coordinates"}>
           <DrawingCoordinatesFields
+            binding={draft.binding}
             points={draft.points}
             point={point}
             setError={setError}

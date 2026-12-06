@@ -1,4 +1,5 @@
 import { validateBackup, isRecord } from "./backup-format.js";
+import { withPortableBackupVersion } from "./backup-version.js";
 import { decodeCandles, encodeCandles, mergeCandles } from "./history-codec.js";
 import type { Drawing, HistoryRange, ProfilePreferences } from "./types.js";
 import type {
@@ -33,6 +34,7 @@ export function remappedId(owner: string, id: string, used: ReadonlySet<string>)
 export function mergeDeviceWorkspace(sources: readonly WorkspaceSource[]): WorkspaceMerge {
   const writes: WorkspaceWrite[] = [],
     conflicts: WorkspaceMigrationConflict[] = [];
+  const indicatorRemapsByOwner = new Map<string, ReadonlyMap<string, string>>();
   const conflict = (
     source: WorkspaceSource,
     kind: WorkspaceMigrationConflict["kind"],
@@ -94,15 +96,53 @@ export function mergeDeviceWorkspace(sources: readonly WorkspaceSource[]): Works
     delete settings.technicalPaneLayout;
     mergeFields(layout, settings as Record<string, unknown>, source, "");
     const paneRemaps = new Map<string, string>();
+    const incomingById = new Map(incomingIndicators.map((item) => [item.id, item]));
+    const existingById = new Map(indicators.map((item) => [item.id, item]));
+    const reservedIds = new Set(
+      indicators.flatMap((item) => [item.id, ...(item.input ? [item.input.instanceId] : [])])
+    );
+    for (const items of documents.values())
+      for (const item of items)
+        if (item.binding?.kind === "indicator") reservedIds.add(item.binding.instanceId);
+    const incomingReferences = new Set(
+      incomingIndicators.flatMap((item) => (item.input ? [item.input.instanceId] : []))
+    );
+    for (const doc of source.backup.drawings)
+      for (const item of doc.items)
+        if (item.binding?.kind === "indicator") incomingReferences.add(item.binding.instanceId);
+    const usedIds = new Set([...reservedIds, ...incomingById.keys(), ...incomingReferences]);
+    const indicatorRemaps = new Map<string, string>();
+    const equivalent = (id: string, visiting = new Set<string>()): boolean => {
+      const incoming = incomingById.get(id),
+        existing = existingById.get(id);
+      if (!incoming || !existing || !sameWorkspaceValue(incoming, existing) || visiting.has(id))
+        return false;
+      if (!incoming.input) return true;
+      visiting.add(id);
+      const equal = equivalent(incoming.input.instanceId, visiting);
+      visiting.delete(id);
+      return equal;
+    };
+    const remap = (id: string) => {
+      const next = remappedId(source.owner, id, usedIds);
+      usedIds.add(next);
+      indicatorRemaps.set(id, next);
+      conflict(source, "object-remap", `indicator:${id}:${next}`);
+    };
+    // Allocate all identities before copying a graph, including downstream-first arrays.
+    for (const item of incomingIndicators)
+      if (reservedIds.has(item.id) && !equivalent(item.id)) remap(item.id);
+    // An unresolved reference from another owner must never attach to an existing study.
+    for (const id of incomingReferences)
+      if (!incomingById.has(id) && reservedIds.has(id)) remap(id);
+    indicatorRemapsByOwner.set(source.owner, indicatorRemaps);
     for (const indicator of incomingIndicators) {
-      let item = structuredClone(indicator);
+      const item = structuredClone(indicator);
       const existing = indicators.find((entry) => entry.id === item.id);
-      if (existing && sameWorkspaceValue(existing, item)) continue;
-      if (existing) {
-        const id = remappedId(source.owner, item.id, new Set(indicators.map((entry) => entry.id)));
-        item = { ...item, id };
-        conflict(source, "object-remap", `indicator:${indicator.id}:${id}`);
-      }
+      if (existing && !indicatorRemaps.has(item.id)) continue;
+      item.id = indicatorRemaps.get(item.id) ?? item.id;
+      if (item.input)
+        item.input.instanceId = indicatorRemaps.get(item.input.instanceId) ?? item.input.instanceId;
       if (item.pane.kind === "pane") {
         const oldPane = item.pane.id;
         let newPane = paneRemaps.get(oldPane);
@@ -146,6 +186,9 @@ export function mergeDeviceWorkspace(sources: readonly WorkspaceSource[]): Works
       for (const drawing of doc.items) {
         if (typeof drawing.id !== "string") throw new Error("Invalid local drawing identity");
         let item = structuredClone(drawing) as Drawing;
+        if (item.binding?.kind === "indicator")
+          item.binding.instanceId =
+            indicatorRemaps.get(item.binding.instanceId) ?? item.binding.instanceId;
         const existing = out.find((entry) => entry.id === item.id);
         if (existing && sameWorkspaceValue(existing, item)) continue;
         if (existing) {
@@ -233,29 +276,32 @@ export function mergeDeviceWorkspace(sources: readonly WorkspaceSource[]): Works
     [...documents.values()].some((items) => items.length > 10000)
   )
     throw new RangeError("Workspace migration limits exceeded");
-  const backup = validateBackup({
-    application: "personal-terminal",
-    schemaVersion: 2,
-    ...(sources.some((source) => source.backup.requiredProviders)
-      ? { requiredProviders: ["okx"] }
-      : {}),
-    layout,
-    watchlist: [...rows.values()],
-    drawings: [...documents].map(([symbol, items]) => ({ symbol, items })),
-    views: [...views].map(([key, value]) => ({ key, value })),
-    images: [...images].map(([id, { image }]) => ({
-      id,
-      symbol: image.symbol,
-      name: image.name,
-      type: image.blob.type,
-      data: "",
-      point: image.point,
-      width: image.width
-    }))
-  });
+  const backup = validateBackup(
+    withPortableBackupVersion({
+      application: "personal-terminal",
+      schemaVersion: sources.some((source) => source.backup.schemaVersion === 3) ? 3 : 2,
+      ...(sources.some((source) => source.backup.requiredProviders)
+        ? { requiredProviders: ["okx"] }
+        : {}),
+      layout,
+      watchlist: [...rows.values()],
+      drawings: [...documents].map(([symbol, items]) => ({ symbol, items })),
+      views: [...views].map(([key, value]) => ({ key, value })),
+      images: [...images].map(([id, { image }]) => ({
+        id,
+        symbol: image.symbol,
+        name: image.name,
+        type: image.blob.type,
+        data: "",
+        point: image.point,
+        width: image.width
+      }))
+    })
+  );
   const pref = (id: string, value: unknown) =>
     writes.push({ store: "preferences", value: { id, owner: DEVICE_PHYSICAL_OWNER, value } });
   pref(`layout:${DEVICE_PHYSICAL_OWNER}`, backup.layout);
+  if (backup.schemaVersion === 3) pref(`portable-schema:${DEVICE_PHYSICAL_OWNER}`, 3);
   pref(`watchlist:${DEVICE_PHYSICAL_OWNER}`, backup.watchlist);
   pref(`market:${DEVICE_PHYSICAL_OWNER}`, { rows: backup.watchlist, at: 0 });
   for (const view of backup.views ?? [])
@@ -295,5 +341,5 @@ export function mergeDeviceWorkspace(sources: readonly WorkspaceSource[]): Works
   for (const value of cameras.values()) writes.push({ store: "preferences", value });
   for (const value of histories.values()) writes.push({ store: "history", value });
   for (const value of coverages.values()) writes.push({ store: "coverage", value });
-  return { writes, conflicts };
+  return { writes, conflicts, indicatorRemaps: indicatorRemapsByOwner };
 }

@@ -4,6 +4,7 @@ import type { IndicatorLibraryEntry } from "../indicator-library.js";
 import type { TechnicalIndicatorId } from "./types.js";
 
 const implemented: Readonly<Record<string, TechnicalIndicatorId>> = {
+  "MTP;Independent": "mtp",
   "STD;SMA": "sma",
   "STD;EMA": "ema",
   "STD;RSI": "rsi",
@@ -71,41 +72,60 @@ export function technicalCatalogEntries(
   locale: "ru" | "en",
   blockedReason?: string
 ): IndicatorLibraryEntry[] {
-  return technicalCatalogData.map(([id, ru, en, short, overlay]) => {
-    const ready = !!technicalDefinitionForCatalog(id) || id === "Volume@tv-basicstudies";
-    const label =
-      id === "BookerKnoxvilleDivergence@tv-basicstudies"
-        ? locale === "ru"
-          ? "Дивергенция Knoxville (MTP)"
-          : "Knoxville Divergence (MTP)"
-        : locale === "ru"
-          ? ru
-          : en;
-    return {
-      id,
-      label,
-      aliases: [ru, en, short],
-      category: "technicals",
-      available: ready && !blockedReason,
-      description:
-        id === "STD;CCI"
+  const entries = technicalCatalogData.map<IndicatorLibraryEntry>(
+    ([id, ru, en, short, overlay]) => {
+      const ready = !!technicalDefinitionForCatalog(id) || id === "Volume@tv-basicstudies";
+      const label =
+        id === "BookerKnoxvilleDivergence@tv-basicstudies"
           ? locale === "ru"
-            ? "Основная линия CCI в отдельной панели; без дополнительной линии сглаживания"
-            : "Core CCI line in a separate pane; additional smoothing line is not included"
+            ? "Дивергенция Knoxville (MTP)"
+            : "Knoxville Divergence (MTP)"
           : locale === "ru"
-            ? overlay
-              ? "На графике цены"
-              : "Отдельная панель"
-            : overlay
-              ? "On the price chart"
-              : "Separate pane",
-      ...(!ready || blockedReason
-        ? {
-            reason:
-              blockedReason ??
-              (locale === "ru" ? "Расчёт пока не реализован" : "Calculation is not implemented yet")
-          }
-        : {})
-    };
-  });
+            ? ru
+            : en;
+      return {
+        id,
+        label,
+        aliases: [ru, en, short],
+        category: "technicals",
+        available: ready && !blockedReason,
+        description:
+          id === "STD;CCI"
+            ? locale === "ru"
+              ? "Основная линия CCI в отдельной панели; без дополнительной линии сглаживания"
+              : "Core CCI line in a separate pane; additional smoothing line is not included"
+            : locale === "ru"
+              ? overlay
+                ? "На графике цены"
+                : "Отдельная панель"
+              : overlay
+                ? "On the price chart"
+                : "Separate pane",
+        ...(!ready || blockedReason
+          ? {
+              reason:
+                blockedReason ??
+                (locale === "ru"
+                  ? "Расчёт пока не реализован"
+                  : "Calculation is not implemented yet")
+            }
+          : {})
+      };
+    }
+  );
+  return [
+    ...entries,
+    {
+      id: "MTP;Independent",
+      label: locale === "ru" ? "MTP · свой источник" : "MTP · independent source",
+      aliases: ["MTP", "МТП", "ATR", "SMA"],
+      category: "scripts",
+      available: !blockedReason,
+      description:
+        locale === "ru"
+          ? "Отдельный экземпляр: цена или числовой выход индикатора"
+          : "Independent instance: price or an indicator's numeric output",
+      ...(blockedReason ? { reason: blockedReason } : {})
+    }
+  ];
 }

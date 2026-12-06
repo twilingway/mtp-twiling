@@ -46,7 +46,7 @@ test("append-only definitions preserve independent frozen42 Git contract exactly
 test("reviewed available TA includes price renderers and respects the catalog add guard", () => {
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
+    assert.equal(entries.length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(entries.filter((e) => e.available).length, EXPECTED_TECHNICAL_COUNT);
     for (const publicId of publicIds)
       assert.equal(entries.find((e) => e.id === publicId).available, true);

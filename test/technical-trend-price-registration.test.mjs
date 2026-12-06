@@ -48,7 +48,7 @@ test("append2 price indicators occupy their reviewed slots and expose local cata
   }
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
+    assert.equal(entries.length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(entries.filter((e) => e.available).length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(
       catalog.technicalCatalogEntries(locale, "blocked").filter((e) => e.available).length,

@@ -10,7 +10,7 @@ import {
 } from "../../model/drawing-editing.js";
 import type { ClipboardPlacement, ObjectSnapshot } from "../../model/drawing-editing.js";
 import { isDrawing } from "../../model/backup-format.js";
-import type { Drawing, DrawingPoint, ImageAsset } from "../../model/types.js";
+import type { Drawing, DrawingBinding, DrawingPoint, ImageAsset } from "../../model/types.js";
 import type { ChartAdapter } from "../../charts/adapter.js";
 import type { TerminalState } from "./state.js";
 import { importWritable } from "./controller-transfer-guard.js";
@@ -18,6 +18,7 @@ import {
   subscribeWorkspaceAnnotations,
   writeWorkspaceAnnotations
 } from "./workspace-annotations.js";
+import { localDrawingChart, resolveDrawingSpace } from "./drawing-space.js";
 
 interface EditingBridge {
   getState(): TerminalState;
@@ -197,9 +198,17 @@ export class TerminalEditing {
       }
     ]);
   };
-  private placement(points: DrawingPoint[]): ClipboardPlacement | undefined {
-    const chart = this.bridge.getChart();
+  private placement(
+    points: DrawingPoint[],
+    binding?: DrawingBinding
+  ): ClipboardPlacement | undefined {
+    let chart = this.bridge.getChart();
     if (!chart) return undefined;
+    if (binding) {
+      const space = resolveDrawingSpace(chart, binding);
+      if (!space) return undefined;
+      chart = localDrawingChart(chart, space);
+    }
     const size = chart.plotSize();
     if (size.width <= 0 || size.height <= 0) return undefined;
     const pixels = points.map((point) => chart.pointToPixel(point));
@@ -218,7 +227,11 @@ export class TerminalEditing {
       token = crypto.randomUUID();
     const drawing = state.drawings.find((item) => item.id === state.selectedObject);
     if (drawing) {
-      const text = encodeDrawingClipboard(drawing, token, this.placement(drawing.points));
+      const text = encodeDrawingClipboard(
+        drawing,
+        token,
+        this.placement(drawing.points, drawing.binding)
+      );
       if (text) {
         this.clipboard = { owner: state.owner, token };
         this.issuedTokens.add(token);
@@ -264,9 +277,18 @@ export class TerminalEditing {
   clone = async (object: Drawing | ImageAsset, placement?: ClipboardPlacement): Promise<void> => {
     if (!importWritable(this.bridge.getState())) return;
     this.cancelGesture();
-    const chart = this.bridge.getChart(),
-      state = this.bridge.getState();
+    let chart = this.bridge.getChart();
+    const state = this.bridge.getState();
     if (!chart) return;
+    if (!("blob" in object) && object.binding) {
+      const space = resolveDrawingSpace(chart, object.binding);
+      if (!space) {
+        const drawing = { ...structuredClone(object), id: crypto.randomUUID() };
+        await this.change({ drawings: [...state.drawings, drawing], selectedObject: drawing.id });
+        return;
+      }
+      chart = localDrawingChart(chart, space);
+    }
     if (placement && placement.symbol !== state.preferences.symbol) {
       const size = chart.plotSize();
       const points = placement.points.map((point) =>

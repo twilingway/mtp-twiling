@@ -52,7 +52,8 @@ export function lightweightTechnicalOutputOptions(
     visible: output.style.visible || fillCarrier,
     priceScaleId: "right",
     lastValueVisible: output.style.visible && (output.priceScaleLabels ?? false),
-    priceLineVisible: output.style.visible && (output.style.priceLine ?? false),
+    priceLineVisible: false,
+    priceLineColor: "",
     ...(output.presentation ? { autoscaleInfoProvider } : {}),
     ...(output.kind === "line"
       ? {

@@ -3,6 +3,7 @@ import type {
   ChartSettings,
   ChartView,
   DrawingPoint,
+  DrawingBinding,
   IndicatorFlags,
   IndicatorPaneLayout,
   MarketRow,
@@ -39,6 +40,23 @@ export interface TechnicalPaneMetric {
 export interface TechnicalPaneFocus {
   key: string;
   height: number;
+}
+
+/** Projections use absolute CSS coordinates within the chart container. */
+export interface DrawingSpace {
+  binding?: DrawingBinding;
+  key: string;
+  generation: number;
+  bounds: { left: number; top: number; width: number; height: number };
+  precision: number;
+  minMove: number;
+  pointToPixel(this: void, point: DrawingPoint): PixelPoint | null;
+  pixelToPoint(
+    this: void,
+    x: number,
+    y: number,
+    options?: { continuousTime?: boolean }
+  ): DrawingPoint | null;
 }
 
 export type TechnicalSupplementalInputs = Pick<
@@ -109,6 +127,8 @@ export interface ChartAdapter {
   endPan?(): void;
   focusPoints?(points: readonly DrawingPoint[]): void;
   redrawDrawings(): void;
+  drawingSpace?(binding?: DrawingBinding): DrawingSpace | null;
+  drawingSpaceAt?(x: number, y: number): DrawingSpace | null;
   pointToPixel(point: DrawingPoint): PixelPoint | null;
   pixelToPoint(x: number, y: number, options?: { continuousTime?: boolean }): DrawingPoint | null;
   plotSize(): { width: number; height: number };
@@ -137,7 +157,8 @@ export interface ChartOptions extends DisplayPreferences {
     width: number,
     height: number,
     project: (point: DrawingPoint) => PixelPoint | null,
-    layer: "back" | "front"
+    layer: "back" | "front",
+    space?: DrawingSpace
   ) => void;
   onNearStart: () => void;
   onCrosshair: (bar: Candle | null) => void;

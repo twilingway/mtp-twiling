@@ -117,7 +117,7 @@ export class LegacyDriveMigration {
         try {
           report("apply");
           await this.bridge.importBackup(
-            { ...incoming, schemaVersion: 2 },
+            { ...incoming, schemaVersion: incoming.schemaVersion === 3 ? 3 : 2 },
             {
               replacePortable: true,
               signal: preview.context.authorization.signal,

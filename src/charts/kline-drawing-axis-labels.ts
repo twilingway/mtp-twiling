@@ -55,35 +55,52 @@ function register(): void {
 
 export function klineDrawingAxisLabels(
   chart: Pick<Chart, "createOverlay" | "overrideOverlay" | "removeOverlay">,
-  frame: () => DrawingAxisFrame
+  frame: () => DrawingAxisFrame,
+  frames: () => readonly { paneId: string; frame: () => DrawingAxisFrame }[] = () => [
+    { paneId: "candle_pane", frame }
+  ]
 ) {
-  let id: string | null = null;
+  const overlays = new Map<string, string>();
   const dispose = () => {
-    if (id) chart.removeOverlay(id);
-    id = null;
+    for (const id of overlays.values()) chart.removeOverlay(id);
+    overlays.clear();
   };
   return {
     update() {
-      const labels = frame().labels;
-      if (!labels?.prices.length && !labels?.times.length) {
-        dispose();
-        return;
+      const active = new Set<string>();
+      for (const { paneId, frame: current } of frames()) {
+        const labels = current().labels;
+        if (!labels?.prices.length && !labels?.times.length) continue;
+        active.add(paneId);
+        register();
+        const id = overlays.get(paneId);
+        if (id) chart.overrideOverlay({ id, extendData: current });
+        else {
+          const created = chart.createOverlay(
+            {
+              name: overlayName,
+              lock: true,
+              zLevel: 9999,
+              points: [{ dataIndex: 0, value: 0 }],
+              extendData: current
+            },
+            paneId
+          );
+          if (typeof created === "string") overlays.set(paneId, created);
+        }
       }
-      register();
-      if (id) chart.overrideOverlay({ id, extendData: () => frame() });
-      else {
-        const created = chart.createOverlay(
-          {
-            name: overlayName,
-            lock: true,
-            zLevel: 9999,
-            points: [{ dataIndex: 0, value: 0 }],
-            extendData: frame
-          },
-          "candle_pane"
-        );
-        id = typeof created === "string" ? created : null;
-      }
+      for (const [paneId, id] of overlays)
+        if (!active.has(paneId)) {
+          chart.removeOverlay(id);
+          overlays.delete(paneId);
+        }
+    },
+    clearLower() {
+      for (const [paneId, id] of overlays)
+        if (paneId.startsWith("technical:")) {
+          chart.removeOverlay(id);
+          overlays.delete(paneId);
+        }
     },
     dispose
   };

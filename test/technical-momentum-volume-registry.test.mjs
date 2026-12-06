@@ -104,7 +104,7 @@ test("reviewed immutable definitions create independent instances; eight momentu
 test("exact public catalog IDs expose the reviewed set and CCI describes only its available core output", () => {
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
+    assert.equal(entries.length, EXPECTED_TECHNICAL_COUNT);
     assert.equal(entries.filter((entry) => entry.available).length, EXPECTED_TECHNICAL_COUNT);
     for (const [publicId, definitionId] of Object.entries(catalogIds)) {
       assert.equal(catalog.technicalDefinitionForCatalog(publicId), definitionId);

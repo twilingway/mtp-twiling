@@ -9,7 +9,7 @@ import type {
   ChartOptions,
   TechnicalSupplementalInputs
 } from "../../charts/adapter.js";
-import { drawingLayer, paintDrawings } from "../../model/drawing-model.js";
+import { paintChartDrawings } from "./chart-drawing-paint.js";
 import { loadChartView, saveAdapterView, saveChartView } from "../../services/chart-camera.js";
 import { loadWorkspaceView, saveWorkspaceView } from "../../services/workspace-camera.js";
 import { useTerminal } from "./context.js";
@@ -26,9 +26,7 @@ import { persistTechnicalPaneLayout } from "./technical-indicator-actions.js";
 import type { TerminalPreferences } from "./state.js";
 import { drawingHandleRadius } from "./chart-drawing-touch.js";
 import { observeChartAdapterReady } from "./chart-adapter-ready.js";
-import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 import { workspaceViewReady } from "../../charts/view-camera.js";
-import { drawingMarketContext } from "./drawing-market-context.js";
 import { notifyChartValues } from "./chart-values-observer.js";
 
 function technicalInputs(preferences: TerminalPreferences) {
@@ -185,31 +183,22 @@ export function useChartCanvas(
           if (matches() && owned && controller.chart === owned && !owned.retired)
             notifyChartValues(controller);
         },
-        paint: (ctx, width, height, project, layer) => {
+        paint: (ctx, width, height, project, layer, space) => {
           if (!matches()) return;
-          const current = controller.getSnapshot(),
-            items = visibleDrawings(current).filter((item) => drawingLayer(item) === layer);
-          paintDrawings(
+          paintChartDrawings(
+            controller,
+            owned,
             ctx,
-            [...items, ...(current.preview && layer === "front" ? [current.preview] : [])],
-            project,
             width,
             height,
-            current.selectedObject ?? current.drawingCreationDraft?.drawing.id ?? null,
+            project,
+            layer,
+            visibleDrawings(controller.getSnapshot()),
             drawingHandleRadius(
               container,
               window.matchMedia?.("(pointer: coarse)").matches ?? false
             ),
-            {
-              measureText: annotationMeasureText,
-              market: drawingMarketContext(controller),
-              inverse: (x, y) =>
-                controller.chart?.pixelToPoint(x, y, { continuousTime: true }) ?? null,
-              hoveredId: current.hoveredDrawingId ?? null,
-              selectedIds: current.selectedObjects ?? [],
-              previewDrawing: current.activeTool ? current.preview : null,
-              formatPrice: drawingMarketContext(controller).formatPrice ?? String
-            }
+            space
           );
           if (layer === "front") drawingProjection?.dispatchEvent(new Event("change"));
         }

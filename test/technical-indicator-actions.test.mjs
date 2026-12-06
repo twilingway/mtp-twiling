@@ -73,11 +73,11 @@ function controller(instances = []) {
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test("all127 public names are searchable in Russian and English with reviewed availability", () => {
+test("all128 public names are searchable in Russian and English with reviewed availability", () => {
   for (const locale of ["ru", "en"]) {
     const entries = catalog.technicalCatalogEntries(locale);
-    assert.equal(entries.length, 127);
-    assert.equal(new Set(entries.map((entry) => entry.id)).size, 127);
+    assert.equal(entries.length, 128);
+    assert.equal(new Set(entries.map((entry) => entry.id)).size, 128);
     assert.equal(entries.filter((entry) => entry.available).length, EXPECTED_TECHNICAL_COUNT);
     assert.ok(
       filterIndicatorLibrary(entries, "technicals", "RSI").some((entry) => entry.id === "STD;RSI")
@@ -197,4 +197,46 @@ test("invalid mutations cannot persist and failed queues recover; 100 separate p
     ]),
     false
   );
+});
+
+test("MTP on a selected ATR output has an independent source and shares only the explicit pane", async () => {
+  const atr = core.createTechnicalIndicatorInstance("atr", "atr-one");
+  const c = controller([atr]);
+  await actions.addTechnicalIndicatorOnOutput(c, "mtp", atr.id, "value");
+  const mtp = c.getSnapshot().preferences.technicalIndicators[1];
+  assert.equal(mtp.definitionId, "mtp");
+  assert.deepEqual(mtp.input, { kind: "indicator-output", instanceId: atr.id, outputId: "value" });
+  assert.deepEqual(mtp.pane, atr.pane);
+  assert.equal(mtp.params.source, "close");
+  assert.equal(mtp.params.preset, "mtp160");
+  await actions.updateTechnicalIndicator(c, mtp.id, (item) => ({
+    ...item,
+    pane: { kind: "overlay" }
+  }));
+  assert.deepEqual(c.getSnapshot().preferences.technicalIndicators[1].input, mtp.input);
+  await assert.rejects(
+    actions.addTechnicalIndicatorOnOutput(c, "mtp", atr.id, "missing"),
+    /недоступен/
+  );
+  assert.equal(c.writes.length, 2);
+});
+
+test("self/cycle/incompatible source updates reject before a write; the queue remains usable", async () => {
+  const a = core.createTechnicalIndicatorInstance("sma", "source");
+  const b = core.createTechnicalIndicatorInstance("sma", "dependent", {
+    input: { kind: "indicator-output", instanceId: a.id, outputId: "value" }
+  });
+  const c = controller([a, b]);
+  for (const sourceId of [a.id, b.id]) {
+    await assert.rejects(
+      actions.updateTechnicalIndicator(c, a.id, (item) => ({
+        ...item,
+        input: { kind: "indicator-output", instanceId: sourceId, outputId: "value" }
+      })),
+      /цикл/
+    );
+  }
+  assert.equal(c.writes.length, 0);
+  await actions.addTechnicalIndicator(c, "mtp");
+  assert.equal(c.writes.length, 1);
 });

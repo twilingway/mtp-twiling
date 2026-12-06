@@ -20,6 +20,9 @@ import {
 import { getTechnicalIndicatorDefinition } from "./definitions.js";
 import { isTechnicalIndicatorInstance } from "./instances.js";
 import { assertLength, ema, sma } from "./primitives.js";
+import { scalarMtp, scalarMtpHistory } from "./scalar-mtp.js";
+import { unavailableIndicatorInput } from "./input-result.js";
+import { acceptsIndicatorInput } from "./scalar-input.js";
 import { isVolumeFlowInstance, calculateVolumeIndicator } from "./volume-runtime.js";
 import { volumeFlowMetadata } from "./volume-flow/metadata.js";
 import {
@@ -75,6 +78,7 @@ import type {
 } from "./types.js";
 
 export function technicalIndicatorWarmup(instance: TechnicalIndicatorInstance): number | null {
+  if (instance.definitionId === "mtp") return scalarMtpHistory(instance.params.preset).warmupBars;
   if (isCatalogExpansionInstance(instance)) return catalogExpansionHistory(instance).warmupBars;
   if (isRelativeRegisteredInstance(instance))
     return relativeRegisteredMetadata(instance).warmupBars;
@@ -146,6 +150,8 @@ export function technicalIndicatorWarmup(instance: TechnicalIndicatorInstance): 
 export function technicalIndicatorHistoryRequirement(
   instance: TechnicalIndicatorInstance
 ): TechnicalHistoryRequirement {
+  if (instance.definitionId === "mtp")
+    return scalarMtpHistory(instance.params.preset).historyRequirement;
   if (isCatalogExpansionInstance(instance))
     return catalogExpansionHistory(instance).historyRequirement;
   if (isRelativeRegisteredInstance(instance))
@@ -266,8 +272,29 @@ export function calculateTechnicalIndicator(
         : "Invalid technical indicator instance"
     );
   }
+  if (instance.input) {
+    assertTechnicalBars(bars);
+    return unavailableIndicatorInput(
+      instance,
+      bars,
+      acceptsIndicatorInput(instance)
+        ? "indicator-source-unavailable"
+        : "indicator-input-incompatible",
+      technicalIndicatorWarmup(instance),
+      technicalIndicatorHistoryRequirement(instance)
+    );
+  }
   if (isRelativeRegisteredInstance(instance)) return calculateRelativeRegistered(instance, bars);
   assertTechnicalBars(bars);
+  if (instance.definitionId === "mtp")
+    return {
+      instanceId: instance.id,
+      definitionId: "mtp",
+      status: "computed",
+      timestamps: bars.map(({ timestamp }) => timestamp),
+      ...scalarMtpHistory(instance.params.preset),
+      series: scalarMtp(priceSource(bars, instance.params.source), instance.params.preset)
+    };
   if (isCatalogExpansionInstance(instance))
     return calculateCatalogExpansion(instance, bars, context);
   if (isKeltnerInstance(instance)) return calculateKeltner(instance, bars);

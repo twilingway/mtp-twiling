@@ -4,6 +4,7 @@ import type {
   Candle,
   ChartSettings,
   DrawingPoint,
+  DrawingBinding,
   PixelPoint,
   PriceAxisLabelColors
 } from "../model/types.js";
@@ -15,6 +16,9 @@ import { klineLastPriceLabel } from "./kline-last-price-label.js";
 import { klineDrawingAxisLabels } from "./kline-drawing-axis-labels.js";
 import type { klineLastPrice } from "./kline-last-price.js";
 import { chartBackground } from "../model/theme.js";
+import type { DrawingSpace } from "./adapter.js";
+import type { DrawingAxisFrame } from "./drawing-axis-labels.js";
+import { klineNativePaneId } from "./kline-drawing-spaces.js";
 
 export function klineAxisLabels(
   chart: Chart,
@@ -27,7 +31,8 @@ export function klineAxisLabels(
   size: () => { width: number; height: number },
   paintFront: () => void,
   measure: (texts: readonly string[]) => number = () => 0,
-  reserveWidth: (width: number) => void = () => {}
+  reserveWidth: (width: number) => void = () => {},
+  drawingSpace?: (binding?: DrawingBinding) => DrawingSpace | null
 ) {
   let countdown: CandleCountdownLabel | null = null;
   let drawings: DrawingAxisLabels | null = null;
@@ -46,7 +51,7 @@ export function klineAxisLabels(
     );
   };
   const composite = klineLastPriceLabel(chart);
-  const drawingAxis = klineDrawingAxisLabels(chart, () => {
+  const frame = (): DrawingAxisFrame => {
     const dimensions = size();
     const bar = getLastPriceBar();
     const y = bar ? project({ timestamp: bar.timestamp, value: bar.close })?.y : undefined;
@@ -62,7 +67,50 @@ export function klineAxisLabels(
           : [y, ...(matchingCountdown(countdown, bar) ? [y + fontSize + 6] : [])],
       fontSize
     };
-  });
+  };
+  const drawingAxis = klineDrawingAxisLabels(
+    chart,
+    frame,
+    drawingSpace
+      ? () => {
+          const groups = new Map<string, DrawingSpace>();
+          const main = drawingSpace();
+          if (main) groups.set(main.key, main);
+          for (const label of drawings?.prices ?? []) {
+            const space = drawingSpace(label.binding);
+            if (space) groups.set(space.key, space);
+          }
+          return [...groups.values()].map((space) => ({
+            paneId: klineNativePaneId(space.key),
+            frame: () => {
+              const base = frame(),
+                current = drawingSpace(space.binding);
+              if (!current) return { ...base, labels: null };
+              const b = current.bounds;
+              return {
+                ...base,
+                plotWidth: b.width,
+                plotHeight: b.height,
+                occupied: space.key === "price" ? base.occupied : [],
+                project: (point: DrawingPoint) => {
+                  const pixel = current.pointToPixel(point);
+                  return pixel ? { x: pixel.x - b.left, y: pixel.y - b.top } : null;
+                },
+                labels: drawings
+                  ? {
+                      ...drawings,
+                      prices: drawings.prices.filter(
+                        (label) => drawingSpace(label.binding)?.key === space.key
+                      ),
+                      times: space.key === "price" ? drawings.times : []
+                    }
+                  : null
+              };
+            }
+          }));
+        }
+      : undefined
+  );
   const refresh = () => {
     const bar = getLastPriceBar();
     const timer = matchingCountdown(countdown, bar);
@@ -89,6 +137,8 @@ export function klineAxisLabels(
   };
   return {
     refresh,
+    refreshDrawings: () => drawingAxis.update(),
+    clearLowerDrawings: () => drawingAxis.clearLower(),
     setCountdown(next: CandleCountdownLabel | null) {
       if (next?.timestamp === countdown?.timestamp && next?.text === countdown?.text) return;
       countdown = next;

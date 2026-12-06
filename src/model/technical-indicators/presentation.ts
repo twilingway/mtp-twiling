@@ -177,6 +177,7 @@ export function compilePresentation(
           (custom.opacity === undefined || opacity(custom.opacity)) &&
           (custom.plotStyle === undefined || TECHNICAL_PLOT_STYLES.includes(custom.plotStyle)) &&
           (custom.priceLine === undefined || typeof custom.priceLine === "boolean") &&
+          (custom.priceLineColor === undefined || hex(custom.priceLineColor)) &&
           (custom.lineStyle === undefined ||
             ["solid", "dashed", "dotted"].includes(custom.lineStyle)),
         "legacy output style"

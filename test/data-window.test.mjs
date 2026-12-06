@@ -150,6 +150,25 @@ test("groups respect existing pane and legacy order, output precision, hidden he
   assert.ok(globallyHidden.every((group) => group.hidden && group.outputs.length === 0));
 });
 
+test("chained indicator title names the selected output instead of the dormant market source", () => {
+  const atr = make("atr", "atr-a", { params: { length: 14 } });
+  const mtp = make("mtp", "mtp-a", {
+    input: { kind: "indicator-output", instanceId: atr.id, outputId: "value" },
+    pane: atr.pane
+  });
+  const group = dataWindowIndicatorGroups(options({ instances: [atr, mtp] }), [], []).find(
+    (item) => item.id === mtp.id
+  );
+  assert.match(group.title, /ATR \[atr-a\].*value/);
+  assert.doesNotMatch(group.title, /close/);
+  assert.equal(group.outputs.length, 60, "MTP160 exposes only its selected period group");
+  const orphan = dataWindowIndicatorGroups(options({ instances: [mtp] }), [], []).find(
+    (item) => item.id === mtp.id
+  );
+  assert.match(orphan.title, /\? \[atr-a\].*value/);
+  assert.doesNotMatch(orphan.title, /close/);
+});
+
 function uiFixture(engine, adapter) {
   let unsubscribe,
     latestView,

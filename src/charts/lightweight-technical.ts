@@ -1,18 +1,24 @@
-import {
-  lightweightTechnicalOutputOptions,
-  primitiveTechnicalPlot
-} from "./lightweight-technical-options.js";
+import { lightweightTechnicalOutputOptions } from "./lightweight-technical-options.js";
 import { lightweightReferenceContext } from "./lightweight-reference-context.js";
 import { lightweightReferenceLevels } from "./lightweight-reference-levels.js";
-import { HistogramSeries, LineSeries } from "lightweight-charts";
 import type {
   IChartApi,
   IPaneApi,
-  IPriceLine,
   ISeriesApi,
+  SeriesType,
   Time,
   UTCTimestamp
 } from "lightweight-charts";
+import type { LightweightDrawingSource } from "./lightweight-drawing-spaces.js";
+import { lightweightTechnicalMtp } from "./lightweight-technical-mtp.js";
+import {
+  disposeLightweightTechnicalEntry,
+  updateLightweightTechnicalEntry
+} from "./lightweight-technical-entry.js";
+import type {
+  LightweightTechnicalEntry as Entry,
+  LightweightTechnicalSeries as Series
+} from "./lightweight-technical-entry.js";
 import type { Candle } from "../model/types.js";
 import type { TechnicalIndicatorInstance } from "../model/technical-indicators/types.js";
 import type {
@@ -34,30 +40,20 @@ import {
   technicalPaneGeometry
 } from "./technical-pane-geometry.js";
 import { attachTechnicalPaneEvents } from "./technical-pane-events.js";
-import { lineColor } from "../model/candle-palette.js";
 import { chartPalette } from "../model/theme.js";
-import { presentationColor } from "../model/technical-indicators/presentation.js";
 import { LightweightTechnicalPrimitive } from "./lightweight-technical-primitives.js";
 import { lightweightCompactCrosshair } from "./technical-compact-crosshair.js";
 import { lightweightCalendarRegions } from "./lightweight-calendar-regions.js";
 import type { LightweightMainSeries } from "./lightweight-main-series.js";
 import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
 
-type Series = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
-interface Entry {
-  series: Series;
-  kind: string;
-  presented: boolean;
-  levels: IPriceLine[];
-  levelKey: string;
-  primitive?: LightweightTechnicalPrimitive;
-}
-
 export function lightweightTechnical(
   chart: IChartApi,
   options: ChartOptions,
   alive: () => boolean,
-  primary?: () => LightweightMainSeries
+  primary?: () => LightweightMainSeries,
+  onPanesChanged?: () => void,
+  onSeriesRemoved?: (series: ISeriesApi<SeriesType>) => void
 ) {
   const calculation = new TechnicalRenderData(
     technicalCalculationContext(options.timeframe, options.row)
@@ -65,6 +61,8 @@ export function lightweightTechnical(
   const calendar = lightweightCalendarRegions(chart, options, alive, primary);
   const owned = new Map<string, Entry>(),
     panes = new Map<string, IPaneApi<Time>>();
+  const mtp = lightweightTechnicalMtp(chart, () => !disposed && alive(), onSeriesRemoved);
+  let outputs: readonly TechnicalRenderOutput[] = [];
   const fills = new Map<string, { primitive: LightweightTechnicalPrimitive; series: Series }>();
   let instances: readonly TechnicalIndicatorInstance[] = [],
     layout: readonly TechnicalPanePreference[] = [],
@@ -186,17 +184,14 @@ export function lightweightTechnical(
       () => !disposed && alive()
     );
   function removeEntry(entry: Entry) {
-    if (entry.primitive) {
-      entry.primitive.dispose();
-      entry.series.detachPrimitive(entry.primitive);
-    }
+    onSeriesRemoved?.(entry.series);
     for (const [key, fill] of fills)
       if (fill.series === entry.series) {
         fill.primitive.dispose();
         fill.series.detachPrimitive(fill.primitive);
         fills.delete(key);
       }
-    chart.removeSeries(entry.series);
+    disposeLightweightTechnicalEntry(chart, entry);
   }
   const readViewport = () => {
     const range = chart.timeScale().getVisibleLogicalRange?.();
@@ -217,9 +212,11 @@ export function lightweightTechnical(
     projected = compiled.outputs.some((output) => output.timestamps.length > candleCount);
     calendar.update(compiled.priceRegions, candleTail);
     groups = compiled.groups;
+    outputs = compiled.outputs;
+    const nativeOutputs = outputs.filter((output) => !output.rasterBatchKey);
     const lower = groups.filter((group) => group.key !== "price");
     const activePanes = new Set(lower.map((group) => group.key));
-    const activeSeries = new Set(compiled.outputs.map((output) => output.key));
+    const activeSeries = new Set(nativeOutputs.map((output) => output.key));
     for (const [key, entry] of owned)
       if (!activeSeries.has(key)) {
         removeEntry(entry);
@@ -227,7 +224,7 @@ export function lightweightTechnical(
       }
     for (const group of lower) if (!panes.has(group.key)) panes.set(group.key, chart.addPane(true));
     const decorated = new Set<string>();
-    for (const output of compiled.outputs) {
+    for (const output of nativeOutputs) {
       const pane = output.paneKey === "price" ? nativePanes()[0]! : panes.get(output.paneKey)!;
       let entry = owned.get(output.key);
       if (entry && (entry.kind !== output.kind || entry.presented !== !!output.presentation)) {
@@ -235,84 +232,36 @@ export function lightweightTechnical(
         owned.delete(output.key);
         entry = undefined;
       }
-      if (!entry) {
-        const series =
-          output.kind === "histogram"
-            ? chart.addSeries(HistogramSeries, outputOptions(output), pane.paneIndex())
-            : chart.addSeries(LineSeries, outputOptions(output), pane.paneIndex());
-        entry = {
-          series,
-          kind: output.kind,
-          presented: !!output.presentation,
-          levels: [],
-          levelKey: ""
-        };
-        owned.set(output.key, entry);
-      }
-      if (entry.series.getPane() !== pane) entry.series.moveToPane(pane.paneIndex());
       const fillCarrier = compiled.fills.some(
         (fill) => fill.scalePlotKey === output.key && fill.visible
       );
-      entry.series.applyOptions(outputOptions(output, fillCarrier));
-      if (primitiveTechnicalPlot(output)) {
-        if (!entry.primitive) {
-          entry.primitive = new LightweightTechnicalPrimitive(chart, entry.series, alive);
-          entry.series.attachPrimitive(entry.primitive);
-        }
-        entry.primitive.updatePlot(
-          output,
-          output.presentation?.precisionPolicy === "fixed-2"
-            ? (value) => referenceContext.project(output.instanceId, output.paneKey, value)
-            : undefined
-        );
-      } else if (entry.primitive) {
-        entry.primitive.dispose();
-        entry.series.detachPrimitive(entry.primitive);
-        delete entry.primitive;
-      }
-      entry.series.setData(
-        output.timestamps.map((timestamp, index) => {
-          const time = Math.floor(timestamp / 1000) as UTCTimestamp,
-            value = output.values[index];
-          if (value === null || value === undefined || !Number.isFinite(value)) return { time };
-          const color =
-            output.presentation?.geometry.kind === "columns"
-              ? output.style.visible
-                ? (presentationColor(output.presentation, index) ?? "transparent")
-                : "transparent"
-              : null;
-          return color
-            ? { time, value, color: lineColor(color, output.style.opacity) }
-            : { time, value };
-        })
+      entry = updateLightweightTechnicalEntry(
+        chart,
+        pane,
+        entry,
+        output,
+        outputOptions(output, fillCarrier),
+        alive,
+        decorated,
+        output.presentation?.precisionPolicy === "fixed-2"
+          ? (value) => referenceContext.project(output.instanceId, output.paneKey, value)
+          : undefined
       );
-      const levels = output.style.visible
-        ? output.levels.filter((price) => {
-            const key = `${output.paneKey}:${price}`;
-            if (decorated.has(key)) return false;
-            decorated.add(key);
-            return true;
-          })
-        : [];
-      const levelKey = JSON.stringify(levels);
-      if (levelKey !== entry.levelKey) {
-        for (const level of entry.levels) entry.series.removePriceLine(level);
-        entry.levels = levels.map((price) =>
-          entry.series.createPriceLine({
-            price,
-            color: "#787b8666",
-            lineStyle: 2,
-            lineWidth: 1,
-            axisLabelVisible: false,
-            title: ""
-          })
-        );
-        entry.levelKey = levelKey;
-      }
+      owned.set(output.key, entry);
     }
+    mtp.update(compiled.mtpBatches ?? [], (key) =>
+      key === "price" ? nativePanes()[0]! : panes.get(key)!
+    );
     referenceContext.update(
       compiled.outputs,
-      new Map([...owned].map(([key, entry]) => [key, entry.series]))
+      new Map(
+        outputs.flatMap((output) => {
+          const series = output.rasterBatchKey
+            ? mtp.series(output.rasterBatchKey)
+            : owned.get(output.key)?.series;
+          return series ? [[output.key, series] as const] : [];
+        })
+      )
     );
     referenceLevels.update(compiled.references ?? [], compiled.fills, (key) =>
       key === "price" ? 0 : panes.get(key)!.paneIndex()
@@ -350,7 +299,10 @@ export function lightweightTechnical(
               output.paneKey === fill.paneKey &&
               output.key !== fill.scalePlotKey
           )
-          .map((output) => owned.get(output.key)!.series)
+          .flatMap((output) => {
+            const series = owned.get(output.key)?.series;
+            return series ? [series] : [];
+          })
       ];
       entry.primitive.updateFill(fill, (value) => {
         for (const series of coordinates) {
@@ -373,13 +325,21 @@ export function lightweightTechnical(
         color = group.preference?.collapsed ? "transparent" : chartPalette(options.settings).text;
       if (axis.options().textColor !== color) axis.applyOptions({ textColor: color });
     });
-    const allOwned = new Set([...owned.values()].map((entry) => entry.series));
+    const allOwned = new Set(
+      [...owned.values()].map((entry) => entry.series).concat(mtp.allSeries())
+    );
     for (const group of groups) {
       const pane = group.key === "price" ? nativePanes()[0]! : panes.get(group.key)!;
       const base = pane.getSeries().filter((series) => !allOwned.has(series as Series)).length;
-      compiled.outputs
+      const ordered = outputs
         .filter((output) => output.paneKey === group.key)
-        .forEach((output, index) => owned.get(output.key)!.series.setSeriesOrder(base + index));
+        .flatMap((output) => {
+          const series = output.rasterBatchKey
+            ? mtp.series(output.rasterBatchKey)
+            : owned.get(output.key)?.series;
+          return series ? [series] : [];
+        });
+      [...new Set(ordered)].forEach((series, index) => series.setSeriesOrder(base + index));
     }
     listen();
     for (const pane of nativePanes()) {
@@ -389,7 +349,45 @@ export function lightweightTechnical(
     apply();
     changed();
     events?.schedule();
+    onPanesChanged?.();
     options.onIndicatorValuesChanged?.();
+  }
+  function sourceFor(output: TechnicalRenderOutput) {
+    const own = output.rasterBatchKey
+      ? mtp.series(output.rasterBatchKey)
+      : owned.get(output.key)?.series;
+    return output.presentation?.precisionPolicy === "fixed-2"
+      ? referenceContext.coordinateSeries(output.instanceId, output.paneKey, own)
+      : own;
+  }
+  function drawingSources(): LightweightDrawingSource[] {
+    if (disposed || !alive() || drawingToolbarSettings(options.settings).indicatorsHidden)
+      return [];
+    return outputs.flatMap((output) => {
+      if (
+        !output.style.visible ||
+        groups.find((group) => group.key === output.paneKey)?.preference?.collapsed
+      )
+        return [];
+      const series = sourceFor(output);
+      if (!series) return [];
+      const format = series.options().priceFormat;
+      const precision =
+        output.precision ?? (format?.type === "custom" ? undefined : format?.precision) ?? 6;
+      return [
+        {
+          binding: {
+            kind: "indicator" as const,
+            instanceId: output.instanceId,
+            outputId: output.outputId
+          },
+          key: output.paneKey,
+          series,
+          precision,
+          minMove: format?.minMove > 0 ? format.minMove : 10 ** -precision
+        }
+      ];
+    });
   }
   return {
     valuesAt: (timestamp: number) => calculation.valuesAt(timestamp),
@@ -399,14 +397,14 @@ export function lightweightTechnical(
         return null;
       const sample = calculation.sampleAt(timestamp, instanceId, outputId);
       if (!sample) return null;
-      const entry = owned.get(sample.output.key),
+      const series = sourceFor(sample.output),
         metric = metrics().find((pane) => pane.key === sample.output.paneKey);
-      if (!entry || !metric || metric.height <= 0) return null;
+      if (!series || !metric || metric.height <= 0) return null;
       const x = chart.timeScale().timeToCoordinate(Math.floor(timestamp / 1000) as UTCTimestamp),
         y =
           sample.output.presentation?.precisionPolicy === "fixed-2"
             ? referenceContext.project(instanceId, sample.output.paneKey, sample.value)
-            : entry.series.priceToCoordinate(sample.value);
+            : series.priceToCoordinate(sample.value);
       return typeof x === "number" &&
         Number.isFinite(x) &&
         typeof y === "number" &&
@@ -444,6 +442,7 @@ export function lightweightTechnical(
       focus = next;
       reconcile();
     },
+    drawingSources,
     metrics,
     hasProjectedPlots: () => projected,
     timeAxisTop: () => {
@@ -463,6 +462,7 @@ export function lightweightTechnical(
       if (viewportFrame) cancelAnimationFrame(viewportFrame);
       events?.dispose();
       calculation.dispose();
+      mtp.dispose();
       for (const entry of owned.values()) removeEntry(entry);
       for (const pane of [...panes.values()].sort((a, b) => b.paneIndex() - a.paneIndex()))
         chart.removePane(pane.paneIndex());

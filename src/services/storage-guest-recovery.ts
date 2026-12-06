@@ -38,6 +38,8 @@ function writeProjection(tx: IDBTransaction, projection: GuestProjection) {
     pref = tx.objectStore("preferences");
   if (backup.layout !== undefined)
     pref.put({ id: `layout:${GUEST_TARGET}`, owner: GUEST_TARGET, value: backup.layout });
+  if (backup.schemaVersion === 3)
+    pref.put({ id: `portable-schema:${GUEST_TARGET}`, owner: GUEST_TARGET, value: 3 });
   const rows = backup.watchlist ?? [];
   pref.put({ id: `watchlist:${GUEST_TARGET}`, owner: GUEST_TARGET, value: rows });
   pref.put({ id: `market:${GUEST_TARGET}`, owner: GUEST_TARGET, value: { rows, at: Date.now() } });

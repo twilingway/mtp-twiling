@@ -1,9 +1,10 @@
-import type { DrawingPoint, PixelPoint } from "../model/types.js";
+import type { DrawingBinding, DrawingPoint, PixelPoint } from "../model/types.js";
 import { drawingPriceLabelPosition } from "../model/drawing-price-labels.js";
 import { PRICE_LABEL_FONT } from "./last-price-label.js";
 
 export interface DrawingAxisLabels {
   prices: readonly {
+    binding?: DrawingBinding;
     point: DrawingPoint;
     anchor: "always" | "visible" | "ray";
     text: string;

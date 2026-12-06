@@ -1,7 +1,9 @@
 import { getTechnicalIndicatorDefinition, PRICE_SOURCES } from "./definitions.js";
 import { catalogExpansionParamsValid } from "./catalog-expansion/registry.js";
 import { TECHNICAL_PLOT_STYLES } from "./display.js";
+import { validateIndicatorGraph } from "./input-graph.js";
 import type {
+  IndicatorOutputInput,
   IndicatorPane,
   OutputStyle,
   TechnicalIndicatorDefinition,
@@ -33,10 +35,28 @@ function pane(value: unknown): value is IndicatorPane {
       : value.kind === "pane" && exact(value, ["kind", "id"]) && identifier(value.id))
   );
 }
+export function isIndicatorOutputInput(value: unknown): value is IndicatorOutputInput {
+  return (
+    record(value) &&
+    exact(value, ["kind", "instanceId", "outputId"]) &&
+    value.kind === "indicator-output" &&
+    identifier(value.instanceId) &&
+    identifier(value.outputId)
+  );
+}
 function style(value: unknown): value is OutputStyle {
   return (
     record(value) &&
-    exact(value, ["color", "width", "visible", "opacity", "lineStyle", "plotStyle", "priceLine"]) &&
+    exact(value, [
+      "color",
+      "width",
+      "visible",
+      "opacity",
+      "lineStyle",
+      "plotStyle",
+      "priceLine",
+      "priceLineColor"
+    ]) &&
     typeof value.color === "string" &&
     /^#[0-9a-f]{6}$/i.test(value.color) &&
     typeof value.width === "number" &&
@@ -54,7 +74,9 @@ function style(value: unknown): value is OutputStyle {
         ["solid", "dashed", "dotted"].includes(value.lineStyle))) &&
     (value.plotStyle === undefined ||
       TECHNICAL_PLOT_STYLES.some((item) => item === value.plotStyle)) &&
-    (value.priceLine === undefined || typeof value.priceLine === "boolean")
+    (value.priceLine === undefined || typeof value.priceLine === "boolean") &&
+    (value.priceLineColor === undefined ||
+      (typeof value.priceLineColor === "string" && /^#[0-9a-f]{6}$/i.test(value.priceLineColor)))
   );
 }
 export function technicalIndicatorStyleIds(
@@ -77,6 +99,7 @@ export function isTechnicalIndicatorInstance(value: unknown): value is Technical
       "id",
       "definitionId",
       "params",
+      "input",
       "pane",
       "visible",
       "order",
@@ -89,6 +112,7 @@ export function isTechnicalIndicatorInstance(value: unknown): value is Technical
     !identifier(value.id) ||
     typeof value.definitionId !== "string" ||
     !record(value.params) ||
+    (value.input !== undefined && !isIndicatorOutputInput(value.input)) ||
     !pane(value.pane) ||
     typeof value.visible !== "boolean" ||
     typeof value.order !== "number" ||
@@ -203,11 +227,13 @@ export function isTechnicalIndicatorInstanceList(
   const items: unknown[] = Array.from(value);
   return (
     items.every(isTechnicalIndicatorInstance) &&
-    new Set(items.map((item) => item.id)).size === items.length
+    new Set(items.map((item) => item.id)).size === items.length &&
+    validateIndicatorGraph(items)
   );
 }
 export interface InstanceOptions<K extends TechnicalIndicatorId> {
   params?: Partial<TechnicalParameters[K]>;
+  input?: IndicatorOutputInput;
   pane?: IndicatorPane;
   visible?: boolean;
   order?: number;
@@ -239,6 +265,7 @@ export function createTechnicalIndicatorInstance<K extends TechnicalIndicatorId>
       (definition.defaultPane === "overlay" ? { kind: "overlay" } : { kind: "pane", id }),
     visible: options.visible ?? true,
     order: options.order ?? 0,
+    ...(options.input ? { input: structuredClone(options.input) } : {}),
     ...(options.styles ? { styles: structuredClone(options.styles) } : {}),
     ...(options.display
       ? { display: structuredClone(options.display) }
