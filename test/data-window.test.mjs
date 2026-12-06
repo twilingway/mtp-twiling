@@ -193,8 +193,13 @@ function uiFixture(engine, adapter) {
       }
     },
     jsx = (type, props) => ({ type, props });
+  let collapsed;
   const uiLoad = sourceModules({
     react: {
+      useState(initial) {
+        collapsed ??= initial;
+        return [collapsed, (update) => (collapsed = update(collapsed))];
+      },
       useSyncExternalStore(subscribe, getSnapshot) {
         unsubscribe ??= subscribe(() => {
           notifications++;
@@ -366,7 +371,7 @@ for (const engine of ["tradingview", "kline"]) {
       "3.0"
     );
     assert.ok(f.queries.every((timestamp) => timestamp === bars[30].timestamp));
-    const eye = find(atrGroup, (node) => node.type === "button");
+    const eye = find(atrGroup, (node) => node.props?.["aria-pressed"] !== undefined);
     await eye.props.onClick();
     assert.deepEqual(f.actions, ["atr"]);
     view = f.render();
@@ -402,7 +407,7 @@ for (const engine of ["tradingview", "kline"]) {
       f.state = { ...before, ...patch };
       const button = find(
         find(f.render(), (node) => node.props?.["data-data-window-group"] === "atr"),
-        (node) => node.type === "button"
+        (node) => node.props?.["aria-pressed"] !== undefined
       );
       assert.equal(button.props.disabled, true);
       assert.ok(button.props.title);
@@ -414,7 +419,7 @@ for (const engine of ["tradingview", "kline"]) {
       f.state.preferences = { ...f.state.preferences, chartSettings: { drawingTools } };
       const button = find(
         find(f.render(), (node) => node.props?.["data-data-window-group"] === "atr"),
-        (node) => node.type === "button"
+        (node) => node.props?.["aria-pressed"] !== undefined
       );
       assert.equal(button.props.disabled, true);
       await button.props.onClick();
@@ -424,14 +429,14 @@ for (const engine of ["tradingview", "kline"]) {
     view = f.render();
     const staleEye = find(
       find(view, (node) => node.props?.["data-data-window-group"] === "atr"),
-      (node) => node.type === "button"
+      (node) => node.props?.["aria-pressed"] !== undefined
     );
     f.state = { ...f.state, owner: "different-owner" };
     await staleEye.props.onClick();
     assert.deepEqual(f.actions, ["atr"], "stale button cannot mutate another owner");
     const volumeEye = find(
       find(f.render(), (node) => node.props?.["data-data-window-group"] === "volume"),
-      (node) => node.type === "button"
+      (node) => node.props?.["aria-pressed"] !== undefined
     );
     await volumeEye.props.onClick();
     assert.deepEqual(f.actions, ["atr", "volume"], "legacy visibility uses its existing command");

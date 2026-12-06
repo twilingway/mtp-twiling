@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { precision } from "../../charts/adapter.js";
 import { formatBarTime } from "../../i18n/bar-time.js";
 import { intlLocale } from "../../i18n/preferences.js";
@@ -40,6 +40,10 @@ export const selectDataWindowState = (state: TerminalState) => ({
 /** Only this open panel subscribes to crosshair updates; the surrounding controls stay stable. */
 export function DataWindow() {
   const { controller, state } = useTerminal(selectDataWindowState, shallowEqual);
+  const [collapsed, setCollapsed] = useState<{ owner: string; ids: ReadonlySet<string> }>({
+    owner: state.owner,
+    ids: new Set()
+  });
   useChartValuesRevision(controller);
   const { pending, run } = useIndicatorMenuAction(controller),
     p = state.preferences,
@@ -204,8 +208,34 @@ export function DataWindow() {
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="m1 12 5-5 5 5 8-7" />
             </svg>
-            <h3 title={group.title}>
-              {group.title === "Volume" ? text("Объём", "Volume") : group.title}
+            <h3>
+              <button
+                type="button"
+                className="data-window-group-toggle"
+                disabled={group.hidden}
+                title={group.hidden ? text("Индикатор скрыт", "Indicator is hidden") : group.title}
+                aria-label={`${
+                  group.hidden || (collapsed.owner === state.owner && collapsed.ids.has(group.id))
+                    ? text("Развернуть", "Expand")
+                    : text("Свернуть", "Collapse")
+                } ${group.title === "Volume" ? text("Объём", "Volume") : group.title}`}
+                aria-expanded={
+                  !group.hidden && !(collapsed.owner === state.owner && collapsed.ids.has(group.id))
+                }
+                onClick={() =>
+                  setCollapsed((previous) => {
+                    const ids = new Set(previous.owner === state.owner ? previous.ids : []);
+                    if (ids.has(group.id)) ids.delete(group.id);
+                    else ids.add(group.id);
+                    return { owner: state.owner, ids };
+                  })
+                }
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="m7 4 6 6-6 6" />
+                </svg>
+                <span>{group.title === "Volume" ? text("Объём", "Volume") : group.title}</span>
+              </button>
             </h3>
             <button
               type="button"
@@ -229,7 +259,7 @@ export function DataWindow() {
               <VisibilityIcon hidden={group.hidden} />
             </button>
           </header>
-          {!group.hidden && (
+          {!group.hidden && !(collapsed.owner === state.owner && collapsed.ids.has(group.id)) && (
             <dl>
               {group.outputs.map((output) => (
                 <div key={output.id}>
