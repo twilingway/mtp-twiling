@@ -336,7 +336,10 @@ function harness(engine, row = { symbol: "GAZP", step: 0.01 }) {
         requestAnimationFrame,
         cancelAnimationFrame,
         ResizeObserver: class {
-          observe() {}
+          targets = new Set();
+          observe(target) { this.targets.add(target); }
+          unobserve(target) { this.targets.delete(target); }
+          disconnect() { this.targets.clear(); }
         },
         devicePixelRatio: 1,
         document: { createElement: () => ({ style: {}, getContext: () => ctx }) }

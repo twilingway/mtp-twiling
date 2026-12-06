@@ -10,6 +10,7 @@ import { chartRangeZoomSession } from "./chart-range-zoom-input.js";
 import { chartMeasurement } from "./chart-measurement-session.js";
 import { publishWorkspaceCrosshair } from "./workspace-sync-controller.js";
 import { createTouchInspectionContext, observeInspectionTouch } from "./chart-touch-inspection.js";
+import { valueStripTarget } from "./chart-control-target.js";
 
 type PlotPointer = PointerEvent<HTMLDivElement>;
 
@@ -171,7 +172,8 @@ export function useOhlcInspection(
           body.current,
           inspection.active,
           inspection.clear,
-          inspection.touchPress
+          inspection.touchPress,
+          valueStripTarget
         )
       : () => {};
     native.discard = "discard" in releaseTouch ? (releaseTouch.discard as () => void) : () => {};

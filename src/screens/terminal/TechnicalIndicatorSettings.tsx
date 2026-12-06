@@ -205,186 +205,194 @@ export function TechnicalIndicatorSettings({ instance }: { instance: TechnicalIn
             ))}
           </div>
         )}
-        <fieldset hidden={atr && tab !== "inputs"} disabled={pending || !current}>
-          <legend>{text(atr ? "Аргументы" : "Параметры", "Inputs")}</legend>
-          {definition.parameters.map((parameter) => (
-            <label key={parameter.key}>
-              <span>
-                {parameter.key === "comparisonUid"
-                  ? text("Инструмент для сравнения", "Comparison instrument")
-                  : parameter.key === "smoothing"
-                    ? text("Сглаживание", "Smoothing")
-                    : atr && parameter.key === "timeframe"
-                      ? text("Интервал расчёта", "Calculation timeframe")
-                      : parameter.key === "waitForTimeframeCloses"
-                        ? text("Ждать закрытия интервала", "Wait for timeframe closes")
-                        : technicalParameterLabel(parameter.key, locale)}
-              </span>
-              {parameter.key === "comparisonUid" ? (
-                <CorrelationInstrumentSelect
-                  value={String(parameters[parameter.key])}
-                  onChange={(value) => setParameters({ ...parameters, [parameter.key]: value })}
-                />
-              ) : parameter.type === "boolean" ? (
-                <input
-                  type="checkbox"
-                  checked={parameters[parameter.key] === true}
-                  onChange={(event) =>
-                    setParameters({ ...parameters, [parameter.key]: event.target.checked })
-                  }
-                />
-              ) : parameter.type === "source" || parameter.type === "choice" ? (
-                <select
-                  value={String(parameters[parameter.key])}
-                  onChange={(event) =>
-                    setParameters({ ...parameters, [parameter.key]: event.target.value })
-                  }
-                >
-                  {(parameter.type === "source" ? PRICE_SOURCES : parameter.choices).map(
-                    (source) => (
-                      <option key={source} value={source}>
-                        {atr && parameter.key === "timeframe" && source === "chart"
-                          ? text("Как на графике", "Chart")
-                          : technicalChoiceLabel(source, locale)}
-                      </option>
-                    )
-                  )}
-                </select>
-              ) : parameter.type === "text" ? (
-                <input
-                  type={parameter.format ?? "text"}
-                  maxLength={parameter.maxLength}
-                  required={parameter.format === "time"}
-                  value={String(parameters[parameter.key])}
-                  onChange={(event) =>
-                    setParameters({ ...parameters, [parameter.key]: event.target.value })
-                  }
-                />
-              ) : (
-                <input
-                  type="number"
-                  required
-                  min={parameter.min}
-                  max={parameter.max}
-                  step={parameter.type === "integer" ? 1 : "any"}
-                  value={String(parameters[parameter.key])}
-                  onChange={(event) =>
-                    setParameters({ ...parameters, [parameter.key]: event.target.value })
-                  }
-                />
-              )}
-            </label>
-          ))}
-          {!definition.priceRegionStyles && (
-            <label>
-              <span>{text("Расположение", "Location")}</span>
-              <select value={pane} onChange={(event) => setPane(event.target.value)}>
-                <option value="price">{text("На графике цены", "On the price chart")}</option>
-                {availablePanes.map((key, index) => (
-                  <option key={key} value={key}>
-                    {key === ownPane
-                      ? text("Своя отдельная панель", "Own separate pane")
-                      : `${text("Панель", "Pane")} ${index + 1}: ${groups
-                          .find((group) => group.key === key)
-                          ?.instances.map((item) => {
-                            const entry = getTechnicalIndicatorDefinition(item.definitionId);
-                            return entry?.status === "computed"
-                              ? entry.shortTitle
-                              : item.definitionId;
-                          })
-                          .join(", ")}`}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </fieldset>
-        {breadthStudy && breadth && (
-          <fieldset disabled={pending || !current}>
-            <legend>{text("Рынок для сравнения", "Comparison market")}</legend>
-            <MarketBreadthFilePicker
-              english={english}
-              data={breadth.input?.data ?? null}
-              onChange={breadth.setData}
-            />
-            {breadth.input && (
+        <div className="technical-settings-body">
+          <fieldset hidden={atr && tab !== "inputs"} disabled={pending || !current}>
+            <legend>{text(atr ? "Аргументы" : "Параметры", "Inputs")}</legend>
+            {definition.parameters.map((parameter) => (
+              <label
+                key={parameter.key}
+                className={
+                  parameter.type === "boolean" ? "technical-flag" : "technical-setting-row"
+                }
+              >
+                <span>
+                  {parameter.key === "comparisonUid"
+                    ? text("Инструмент для сравнения", "Comparison instrument")
+                    : parameter.key === "smoothing"
+                      ? text("Сглаживание", "Smoothing")
+                      : atr && parameter.key === "timeframe"
+                        ? text("Интервал расчёта", "Calculation timeframe")
+                        : parameter.key === "waitForTimeframeCloses"
+                          ? text("Ждать закрытия интервала", "Wait for timeframe closes")
+                          : technicalParameterLabel(parameter.key, locale)}
+                </span>
+                {parameter.key === "comparisonUid" ? (
+                  <CorrelationInstrumentSelect
+                    value={String(parameters[parameter.key])}
+                    onChange={(value) => setParameters({ ...parameters, [parameter.key]: value })}
+                  />
+                ) : parameter.type === "boolean" ? (
+                  <input
+                    type="checkbox"
+                    checked={parameters[parameter.key] === true}
+                    onChange={(event) =>
+                      setParameters({ ...parameters, [parameter.key]: event.target.checked })
+                    }
+                  />
+                ) : parameter.type === "source" || parameter.type === "choice" ? (
+                  <select
+                    value={String(parameters[parameter.key])}
+                    onChange={(event) =>
+                      setParameters({ ...parameters, [parameter.key]: event.target.value })
+                    }
+                  >
+                    {(parameter.type === "source" ? PRICE_SOURCES : parameter.choices).map(
+                      (source) => (
+                        <option key={source} value={source}>
+                          {atr && parameter.key === "timeframe" && source === "chart"
+                            ? text("Как на графике", "Chart")
+                            : technicalChoiceLabel(source, locale)}
+                        </option>
+                      )
+                    )}
+                  </select>
+                ) : parameter.type === "text" ? (
+                  <input
+                    type={parameter.format ?? "text"}
+                    maxLength={parameter.maxLength}
+                    required={parameter.format === "time"}
+                    value={String(parameters[parameter.key])}
+                    onChange={(event) =>
+                      setParameters({ ...parameters, [parameter.key]: event.target.value })
+                    }
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    required
+                    min={parameter.min}
+                    max={parameter.max}
+                    step={parameter.type === "integer" ? 1 : "any"}
+                    value={String(parameters[parameter.key])}
+                    onChange={(event) =>
+                      setParameters({ ...parameters, [parameter.key]: event.target.value })
+                    }
+                  />
+                )}
+              </label>
+            ))}
+            {!definition.priceRegionStyles && (
               <label>
-                {text("Дата дневной свечи", "Daily candle date")}
-                <select
-                  value={breadth.input.dateBasis}
-                  onChange={(event) =>
-                    breadth.setDateBasis(
-                      event.target.value === "exchange-local" ? "exchange-local" : "utc-date"
-                    )
-                  }
-                >
-                  <option value="utc-date">{text("Дата UTC", "UTC date")}</option>
-                  <option value="exchange-local">{text("Дата биржи", "Exchange date")}</option>
+                <span>{text("Расположение", "Location")}</span>
+                <select value={pane} onChange={(event) => setPane(event.target.value)}>
+                  <option value="price">{text("На графике цены", "On the price chart")}</option>
+                  {availablePanes.map((key, index) => (
+                    <option key={key} value={key}>
+                      {key === ownPane
+                        ? text("Своя отдельная панель", "Own separate pane")
+                        : `${text("Панель", "Pane")} ${index + 1}: ${groups
+                            .find((group) => group.key === key)
+                            ?.instances.map((item) => {
+                              const entry = getTechnicalIndicatorDefinition(item.definitionId);
+                              return entry?.status === "computed"
+                                ? entry.shortTitle
+                                : item.definitionId;
+                            })
+                            .join(", ")}`}
+                    </option>
+                  ))}
                 </select>
               </label>
             )}
           </fieldset>
-        )}
-        {instance.definitionId === "lsma" && (
-          <p>
-            {text(
-              "Минимальный период LSMA здесь — 2. Результат при периоде 1 не подтверждён.",
-              "LSMA has a local minimum period of 2. The period 1 result is unverified."
-            )}
-          </p>
-        )}
-        {limited && <p role="status">{calculationLimitMessage(english)}</p>}
-        {timeframeReason && (
-          <p role="status">
-            {english
-              ? "This calculation timeframe requires complete source candles and confirmed exchange sessions; it is unavailable for this chart."
-              : timeframeReason}
-          </p>
-        )}
-        <fieldset hidden={atr && tab !== "style"} disabled={pending || !current}>
-          <legend>{text("Стиль", "Style")}</legend>
-          {renderTechnicalOutputStyles({
-            definition,
-            english,
-            styleOutputs,
-            displayStyle: (id) => displayStyle(id, styles),
-            style
-          })}
-          {renderTechnicalDisplaySettings({
-            english,
-            display,
-            onChange: setDisplay,
-            crosshairOnly: !atr
-          })}
-        </fieldset>
-        {atr && (
-          <fieldset hidden={tab !== "visibility"} disabled={pending || !current}>
-            <legend>{text("Видимость", "Visibility")}</legend>
-            {renderTechnicalVisibilitySettings({
+          {breadthStudy && breadth && (
+            <fieldset disabled={pending || !current}>
+              <legend>{text("Рынок для сравнения", "Comparison market")}</legend>
+              <MarketBreadthFilePicker
+                english={english}
+                data={breadth.input?.data ?? null}
+                onChange={breadth.setData}
+              />
+              {breadth.input && (
+                <label>
+                  {text("Дата дневной свечи", "Daily candle date")}
+                  <select
+                    value={breadth.input.dateBasis}
+                    onChange={(event) =>
+                      breadth.setDateBasis(
+                        event.target.value === "exchange-local" ? "exchange-local" : "utc-date"
+                      )
+                    }
+                  >
+                    <option value="utc-date">{text("Дата UTC", "UTC date")}</option>
+                    <option value="exchange-local">{text("Дата биржи", "Exchange date")}</option>
+                  </select>
+                </label>
+              )}
+            </fieldset>
+          )}
+          {instance.definitionId === "lsma" && (
+            <p>
+              {text(
+                "Минимальный период LSMA здесь — 2. Результат при периоде 1 не подтверждён.",
+                "LSMA has a local minimum period of 2. The period 1 result is unverified."
+              )}
+            </p>
+          )}
+          {limited && <p role="status">{calculationLimitMessage(english)}</p>}
+          {timeframeReason && (
+            <p role="status">
+              {english
+                ? "This calculation timeframe requires complete source candles and confirmed exchange sessions; it is unavailable for this chart."
+                : timeframeReason}
+            </p>
+          )}
+          <fieldset hidden={atr && tab !== "style"} disabled={pending || !current}>
+            <legend>{text("Стиль", "Style")}</legend>
+            {renderTechnicalOutputStyles({
+              definition,
               english,
-              visibility,
-              onChange: setVisibility,
-              ranges: visibilityRanges,
-              onRangesChange: setVisibilityRanges
+              styleOutputs,
+              displayStyle: (id) => displayStyle(id, styles),
+              style,
+              disabled: pending || !current
+            })}
+            {renderTechnicalDisplaySettings({
+              english,
+              display,
+              onChange: setDisplay,
+              crosshairOnly: !atr
             })}
           </fieldset>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {!current && (
-          <p role="alert">
-            {text(
-              "График изменился. Откройте настройки заново.",
-              "The chart changed. Reopen settings."
-            )}
-          </p>
-        )}
-        {definition.attribution && (
-          <p>
-            <a href={definition.attribution.url} target="_blank" rel="noreferrer">
-              {definition.attribution.line}
-            </a>
-          </p>
-        )}
+          {atr && (
+            <fieldset hidden={tab !== "visibility"} disabled={pending || !current}>
+              <legend>{text("Видимость", "Visibility")}</legend>
+              {renderTechnicalVisibilitySettings({
+                english,
+                visibility,
+                onChange: setVisibility,
+                ranges: visibilityRanges,
+                onRangesChange: setVisibilityRanges
+              })}
+            </fieldset>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {!current && (
+            <p role="alert">
+              {text(
+                "График изменился. Откройте настройки заново.",
+                "The chart changed. Reopen settings."
+              )}
+            </p>
+          )}
+          {definition.attribution && (
+            <p>
+              <a href={definition.attribution.url} target="_blank" rel="noreferrer">
+                {definition.attribution.line}
+              </a>
+            </p>
+          )}
+        </div>
         <footer>
           <button type="button" onClick={() => controller.setDialog(null)}>
             {text("Отмена", "Cancel")}

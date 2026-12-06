@@ -36,7 +36,8 @@ export function observeInspectionTouch(
   element: HTMLElement,
   active: () => boolean,
   cancel: () => void,
-  pending: () => boolean
+  pending: () => boolean,
+  ignoredTarget: (target: EventTarget | null) => boolean = () => false
 ) {
   type Start = {
     target: EventTarget;
@@ -45,6 +46,7 @@ export function observeInspectionTouch(
     changedTouches: Touch[];
   };
   let buffered: Start | null = null;
+  let ignored = false;
   const replayed = new WeakSet<Event>();
   const hold = (event: TouchEvent) => event.stopPropagation();
   const replay = (start: Start | null, current?: TouchList) => {
@@ -68,6 +70,8 @@ export function observeInspectionTouch(
   };
   const start = (event: TouchEvent) => {
     if (replayed.has(event)) return;
+    ignored = ignoredTarget(event.target) && !pending() && buffered === null;
+    if (ignored) return;
     if (event.touches.length > 1) {
       const previous = buffered;
       buffered = null;
@@ -84,6 +88,7 @@ export function observeInspectionTouch(
     }
   };
   const move = (event: TouchEvent) => {
+    if (ignored && ignoredTarget(event.target)) return;
     if (event.touches.length !== 1) {
       const previous = buffered;
       buffered = null;
@@ -101,9 +106,17 @@ export function observeInspectionTouch(
     }
   };
   const end = (event: TouchEvent) => {
+    if (ignored && ignoredTarget(event.target)) {
+      if (!event.touches.length) ignored = false;
+      return;
+    }
     if (!event.touches.length) buffered = null;
   };
-  const cancelled = () => {
+  const cancelled = (event: TouchEvent) => {
+    if (ignoredTarget(event.target) && !pending() && buffered === null) {
+      ignored = false;
+      return;
+    }
     buffered = null;
     cancel();
   };
@@ -112,6 +125,7 @@ export function observeInspectionTouch(
   element.addEventListener("touchend", end, true);
   element.addEventListener("touchcancel", cancelled, true);
   const dispose = () => {
+    ignored = false;
     buffered = null;
     element.removeEventListener("touchstart", start, true);
     element.removeEventListener("touchmove", move, true);
@@ -120,6 +134,7 @@ export function observeInspectionTouch(
   };
   dispose.discard = () => {
     buffered = null;
+    ignored = false;
   };
   return dispose;
 }

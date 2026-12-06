@@ -29,6 +29,7 @@ import { observeChartAdapterReady } from "./chart-adapter-ready.js";
 import { annotationMeasureText } from "../../model/drawing-annotation-measure.js";
 import { workspaceViewReady } from "../../charts/view-camera.js";
 import { drawingMarketContext } from "./drawing-market-context.js";
+import { notifyChartValues } from "./chart-values-observer.js";
 
 function technicalInputs(preferences: TerminalPreferences) {
   const instances = preferences.technicalIndicators ?? [];
@@ -179,6 +180,10 @@ export function useChartCanvas(
             controller.setCrosshair(bar);
             publishWorkspaceCrosshair(controller, bar?.timestamp ?? null);
           }
+        },
+        onIndicatorValuesChanged: () => {
+          if (matches() && owned && controller.chart === owned && !owned.retired)
+            notifyChartValues(controller);
         },
         paint: (ctx, width, height, project, layer) => {
           if (!matches()) return;

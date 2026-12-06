@@ -144,6 +144,7 @@ test("actual price/lower legend rows use the same O1 status helper and clear sta
         react: {
           createContext: (defaultValue) => ({ defaultValue }),
           useContext: (context) => context.defaultValue,
+          useEffect: () => {},
           useLayoutEffect: () => {},
           useId: () => "study-widget-menu",
           useCallback: (callback) => callback,

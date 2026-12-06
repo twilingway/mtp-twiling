@@ -41,6 +41,7 @@ import { LightweightTechnicalPrimitive } from "./lightweight-technical-primitive
 import { lightweightCompactCrosshair } from "./technical-compact-crosshair.js";
 import { lightweightCalendarRegions } from "./lightweight-calendar-regions.js";
 import type { LightweightMainSeries } from "./lightweight-main-series.js";
+import { drawingToolbarSettings } from "../model/drawing-toolbar.js";
 
 type Series = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 interface Entry {
@@ -388,9 +389,31 @@ export function lightweightTechnical(
     apply();
     changed();
     events?.schedule();
+    options.onIndicatorValuesChanged?.();
   }
   return {
     valuesAt: (timestamp: number) => calculation.valuesAt(timestamp),
+    dataWindowValuesAt: (timestamp: number) => calculation.dataWindowValuesAt(timestamp),
+    pointAt(timestamp: number, instanceId: string, outputId: string) {
+      if (disposed || !alive() || drawingToolbarSettings(options.settings).indicatorsHidden)
+        return null;
+      const sample = calculation.sampleAt(timestamp, instanceId, outputId);
+      if (!sample) return null;
+      const entry = owned.get(sample.output.key),
+        metric = metrics().find((pane) => pane.key === sample.output.paneKey);
+      if (!entry || !metric || metric.height <= 0) return null;
+      const x = chart.timeScale().timeToCoordinate(Math.floor(timestamp / 1000) as UTCTimestamp),
+        y =
+          sample.output.presentation?.precisionPolicy === "fixed-2"
+            ? referenceContext.project(instanceId, sample.output.paneKey, sample.value)
+            : entry.series.priceToCoordinate(sample.value);
+      return typeof x === "number" &&
+        Number.isFinite(x) &&
+        typeof y === "number" &&
+        Number.isFinite(y)
+        ? { x, y: metric.top + y }
+        : null;
+    },
     updateInputs(inputs: TechnicalSupplementalInputs) {
       if (!disposed && alive() && calculation.setSupplementalInputs(inputs, options.row.uid))
         reconcile();

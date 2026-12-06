@@ -2,6 +2,7 @@ import type {
   OutputStyle,
   TechnicalIndicatorDefinition
 } from "../../model/technical-indicators/types.js";
+import { TechnicalPlotStyleSelect } from "./TechnicalPlotStyleSelect.js";
 
 interface OutputStyleProps {
   definition: TechnicalIndicatorDefinition;
@@ -9,89 +10,93 @@ interface OutputStyleProps {
   styleOutputs: readonly { id: string; title: string; color: string }[];
   displayStyle: (id: string) => OutputStyle;
   style: (id: string, patch: Partial<OutputStyle>) => void;
+  disabled?: boolean;
 }
 
-/** A pure renderer shared with the settings form; owns no state or persistence. */
+/** Layout only; changes remain drafts owned by the settings form until Save. */
 export function renderTechnicalOutputStyles({
   definition,
   english,
   styleOutputs,
   displayStyle,
-  style
+  style,
+  disabled
 }: OutputStyleProps) {
-  const instance = { definitionId: definition.id };
   const text = (ru: string, en: string) => (english ? en : ru);
   return styleOutputs.map((output) => {
     const value = displayStyle(output.id);
-    const title =
-      instance.definitionId === "keltner-channels"
-        ? text(
-            output.id === "basis"
-              ? "Основа"
-              : output.id === "upper"
-                ? "Верхняя граница"
-                : "Нижняя граница",
-            output.title
-          )
-        : undefined;
     const background = output.id === "background";
-    const referenceTitle =
-      output.id === "upperBand"
-        ? text("Верхняя граница", "Upper Band")
-        : output.id === "middleBand"
-          ? text("Средняя граница", "Middle Band")
-          : output.id === "lowerBand"
-            ? text("Нижняя граница", "Lower Band")
-            : background
-              ? text("Фон", "Background")
-              : undefined;
     const cross = definition.presentation?.plots.some(
       (plot) => plot.id === output.id && plot.geometry.kind === "cross"
     );
+    const titles: Record<string, readonly [string, string]> = {
+      upperBand: ["Верхняя граница", "Upper Band"],
+      middleBand: ["Средняя граница", "Middle Band"],
+      lowerBand: ["Нижняя граница", "Lower Band"],
+      background: ["Фон", "Background"],
+      upTrend: ["Восходящий тренд", "Up Trend"],
+      downTrend: ["Нисходящий тренд", "Down Trend"],
+      longExit: ["Выход из длинной позиции", "Long Exit"],
+      shortExit: ["Выход из короткой позиции", "Short Exit"]
+    };
+    if (definition.id === "keltner-channels") {
+      titles.basis = ["Основа", "Basis"];
+      titles.upper = ["Верхняя граница", "Upper"];
+      titles.lower = ["Нижняя граница", "Lower"];
+    }
+    const title = titles[output.id];
     return (
       <div key={output.id} className="technical-output-style">
-        <label>
-          <input
-            type="checkbox"
-            checked={value.visible}
-            onChange={(event) => style(output.id, { visible: event.target.checked })}
-          />
-          {referenceTitle ??
-            title ??
-            (output.id === "upTrend"
-              ? text("Восходящий тренд", "Up Trend")
-              : output.id === "downTrend"
-                ? text("Нисходящий тренд", "Down Trend")
-                : output.id === "longExit"
-                  ? text("Выход из длинной позиции", "Long Exit")
-                  : output.id === "shortExit"
-                    ? text("Выход из короткой позиции", "Short Exit")
-                    : output.title)}
-        </label>
-        <label>
-          {text("Цвет", "Color")}
-          <input
-            type="color"
-            value={value.color}
-            onChange={(event) => style(output.id, { color: event.target.value })}
-          />
-        </label>
-        {!background && (
-          <label>
-            {cross ? text("Размер", "Size") : text("Толщина", "Width")}
+        <div className="technical-output-toolbar">
+          <label className="technical-output-visible">
             <input
-              type="number"
-              min="1"
-              max="4"
-              required
-              value={value.width}
-              onChange={(event) => style(output.id, { width: Number(event.target.value) })}
+              type="checkbox"
+              checked={value.visible}
+              onChange={(event) => style(output.id, { visible: event.target.checked })}
+            />
+            <span>{title ? text(title[0], title[1]) : output.title}</span>
+          </label>
+          <label className="technical-style-color">
+            <span className="technical-control-caption">{text("Цвет", "Color")}</span>
+            <input
+              type="color"
+              aria-label={`${output.title}: ${text("Цвет", "Color")}`}
+              value={value.color}
+              onChange={(event) => style(output.id, { color: event.target.value })}
             />
           </label>
-        )}
+          {!background && (
+            <label className="technical-style-width">
+              <span className="technical-control-caption">
+                {cross ? text("Размер", "Size") : text("Толщина", "Width")}
+              </span>
+              <input
+                type="number"
+                aria-label={`${output.title}: ${cross ? text("Размер", "Size") : text("Толщина", "Width")}`}
+                min="1"
+                max="4"
+                required
+                value={value.width}
+                onChange={(event) => style(output.id, { width: Number(event.target.value) })}
+              />
+            </label>
+          )}
+          {definition.id === "atr" && (
+            <div className="technical-style-plot">
+              <span className="technical-control-caption">{text("Отображение", "Plot style")}</span>
+              <TechnicalPlotStyleSelect
+                value={value.plotStyle ?? "line"}
+                label={text("Отображение", "Plot style")}
+                english={english}
+                disabled={!!disabled}
+                onChange={(plotStyle) => style(output.id, { plotStyle })}
+              />
+            </div>
+          )}
+        </div>
         {!background && !cross && (
-          <label>
-            {text("Линия", "Line")}
+          <label className="technical-setting-row technical-style-pattern">
+            <span>{text("Линия", "Line")}</span>
             <select
               value={value.lineStyle}
               onChange={(event) =>
@@ -106,50 +111,8 @@ export function renderTechnicalOutputStyles({
             </select>
           </label>
         )}
-        {definition.id === "atr" && (
-          <>
-            <label>
-              <span>{text("Отображение", "Plot style")}</span>
-              <select
-                value={value.plotStyle ?? "line"}
-                onChange={(event) =>
-                  style(output.id, {
-                    plotStyle: event.target.value as NonNullable<OutputStyle["plotStyle"]>
-                  })
-                }
-              >
-                {[
-                  ["line", "Линия", "Line"],
-                  ["line-breaks", "Линия с разрывами", "Line with breaks"],
-                  ["step-line", "Ступенчатая линия", "Step line"],
-                  ["step-line-breaks", "Ступенчатая линия с разрывами", "Step line with breaks"],
-                  ["step-line-diamonds", "Ступенчатая линия с ромбами", "Step line with diamonds"],
-                  ["histogram", "Гистограмма", "Histogram"],
-                  ["cross", "Перекрестия", "Cross"],
-                  ["area", "Область", "Area"],
-                  ["area-breaks", "Область с разрывами", "Area with breaks"],
-                  ["columns", "Столбцы", "Columns"],
-                  ["circles", "Окружности", "Circles"],
-                  ["horizontal-segments", "Горизонтальные отрезки", "Horizontal segments"]
-                ].map(([id, ru, en]) => (
-                  <option key={id} value={id}>
-                    {text(ru!, en!)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{text("Линия цены", "Price line")}</span>
-              <input
-                type="checkbox"
-                checked={value.priceLine ?? false}
-                onChange={(event) => style(output.id, { priceLine: event.target.checked })}
-              />
-            </label>
-          </>
-        )}
         <label className="technical-opacity">
-          {text("Непрозрачность", "Opacity")}
+          <span>{text("Непрозрачность", "Opacity")}</span>
           <input
             type="range"
             min="0"
@@ -159,7 +122,22 @@ export function renderTechnicalOutputStyles({
           />
           <output>{Math.round((value.opacity ?? 1) * 100)}%</output>
         </label>
-        <svg width="100%" height={cross ? 16 : 12} aria-hidden="true">
+        {definition.id === "atr" && (
+          <label className="technical-flag">
+            <span>{text("Линия цены", "Price line")}</span>
+            <input
+              type="checkbox"
+              checked={value.priceLine ?? false}
+              onChange={(event) => style(output.id, { priceLine: event.target.checked })}
+            />
+          </label>
+        )}
+        <svg
+          className="technical-output-preview"
+          width="100%"
+          height={cross ? 16 : 12}
+          aria-hidden="true"
+        >
           <path
             d={
               cross

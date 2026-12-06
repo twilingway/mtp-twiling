@@ -10,6 +10,7 @@ import { intlLocale } from "../../i18n/preferences.js";
 import { useTerminal } from "./context.js";
 import { shallowEqual } from "./snapshot-selector.js";
 import type { TerminalState } from "./state.js";
+import { useChartValuesRevision } from "./chart-values-observer.js";
 
 /** Only the value strip subscribes to volatile hover; controls and canvas keep stable snapshots. */
 export const selectIndicatorCrosshairState = (state: TerminalState) => ({
@@ -60,8 +61,9 @@ export function TechnicalIndicatorCrosshairValues({
 }: {
   instance: TechnicalIndicatorInstance;
 }) {
-  const { controller, state } = useTerminal(selectIndicatorCrosshairState, shallowEqual),
-    p = state.preferences,
+  const { controller, state } = useTerminal(selectIndicatorCrosshairState, shallowEqual);
+  useChartValuesRevision(controller);
+  const p = state.preferences,
     definition = getTechnicalIndicatorDefinition(instance.definitionId),
     timestamp = state.timestamp ?? state.candles.at(-1)?.timestamp,
     row = selectedMarketRow(state.rows, p);
@@ -94,11 +96,13 @@ export function TechnicalIndicatorCrosshairValues({
 }
 
 export function LegacyIndicatorCrosshairValues({ indicator }: { indicator: IndicatorKey }) {
-  const { controller, state } = useTerminal(selectIndicatorCrosshairState, shallowEqual),
-    p = state.preferences,
+  const { controller, state } = useTerminal(selectIndicatorCrosshairState, shallowEqual);
+  useChartValuesRevision(controller);
+  const p = state.preferences,
     timestamp = state.timestamp ?? state.candles.at(-1)?.timestamp,
     row = selectedMarketRow(state.rows, p);
   if (
+    indicator.startsWith("mtp") ||
     !p.indicators[indicator] ||
     drawingToolbarSettings(p.chartSettings).indicatorsHidden ||
     (indicator === "mtpAll" && p.chartSettings.mtpAllHidden) ||

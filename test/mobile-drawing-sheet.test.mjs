@@ -54,9 +54,9 @@ function fixture() {
   const overrides = {
     react: {
       useLayoutEffect: (effect) => effects.push(effect),
-      useRef: () => {
+      useRef: (initial) => {
         const index = ref++;
-        return refs[index] ?? (refs[index] = { current: index === 0 ? overlay : sheet });
+        return refs[index] ?? (refs[index] = { current: index === 0 ? overlay : index === 1 ? sheet : initial });
       },
       useState: (initial) => {
         const index = hook++;
@@ -309,4 +309,35 @@ test("modal locks background, contains touch/click events, traps Tab, closes on 
   assert.equal(f.app.inert, false);
   assert.equal(f.alreadyInert.inert, true);
   assert.equal(f.focused.at(-1), f.anchor);
+});
+
+test("outside touch closes a portal submenu without cleanup resurrecting its widget focus; Escape still returns focus", () => {
+  for (const reason of ["outside-touch", "keyboard-escape"]) {
+    const f = fixture();
+    f.props.sections = [{ title: null, items: [{ id: "move", label: "Переместить", children: [{ title: null, items: [{ id: "pane", label: "Новая панель", kind: "checkbox", action: () => f.actions.push("pane") }] }] }] }];
+    const tree = f.render(), cleanups = f.mount();
+    action(tree, "move").props.onClick();
+    const submenu = f.render();
+    assert.ok(action(submenu, "pane"), "the real child menu opens in the portal");
+    action(submenu, "pane").props.onClick();
+    assert.deepEqual(f.actions, ["pane"], "portal child actions remain usable before dismissal");
+    assert.deepEqual(f.closes, []);
+    const activeCommand = new f.Element();
+    activeCommand.focus();
+    if (reason === "outside-touch") {
+      submenu.props.onPointerDown(event({ pointerType: "touch", target: f.overlay, currentTarget: f.overlay }));
+      submenu.props.onClick(event({ target: f.overlay, currentTarget: f.overlay }));
+      assert.deepEqual(f.closes, [false], "touch backdrop dismissal must not request the widget's focus back");
+    } else {
+      submenu.props.onKeyDown(event({ key: "Escape" }));
+      assert.deepEqual(f.closes, [true]);
+    }
+    // The global touch hook has already cleared activation during pointerdown capture.
+    // Removing the focused portal moves focus to the body before sheet layout cleanup runs.
+    f.document.activeElement = f.document.body;
+    cleanups.forEach((cleanup) => cleanup());
+    assert.equal(f.document.activeElement === f.anchor, reason === "keyboard-escape", "cleanup may restore widget focus only for an intentional keyboard/explicit close");
+    assert.equal(f.app.inert, false);
+    assert.equal(f.document.body.style.overflow, "auto");
+  }
 });

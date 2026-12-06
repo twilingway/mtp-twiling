@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { t } from "../../i18n/messages.js";
 import { TerminalContext, useTerminal } from "./context.js";
 import type { TerminalController } from "./controller.js";
@@ -7,10 +8,13 @@ import { PanelDivider } from "./PanelDivider.js";
 import { useMobileLayout } from "./use-mobile-layout.js";
 import { selectPanelState } from "./terminal-state-selection.js";
 import { shallowEqual } from "./snapshot-selector.js";
+import { DataWindow } from "./DataWindow.js";
 
 export function RightPanel({ chartEditor }: { chartEditor?: TerminalController } = {}) {
   const { controller, state } = useTerminal(selectPanelState, shallowEqual);
   const mobile = useMobileLayout();
+  const [inspectionTab, setInspectionTab] = useState<"objects" | "data">("objects");
+  const english = state.locale === "en";
   const collapsed = !!state.rightPanelCollapsed || (mobile && !state.mobilePanelOpen);
   const select = (tab: "watchlist" | "objects") => {
     const owner = state.owner;
@@ -37,11 +41,85 @@ export function RightPanel({ chartEditor }: { chartEditor?: TerminalController }
         className="right-panel-view"
         role={mobile ? "region" : "tabpanel"}
         aria-labelledby={mobile ? undefined : "objects-button"}
-        aria-label={mobile ? t("Дерево объектов") : undefined}
+        aria-label={
+          mobile
+            ? english
+              ? "Object Tree and Data Window"
+              : "Дерево объектов и Окно данных"
+            : undefined
+        }
         hidden={collapsed || !state.objectPanel}
       >
         <TerminalContext value={chartEditor ?? controller}>
-          <ObjectTree onClose={mobile ? controller.panel.closeMobile : undefined} />
+          <div className="inspection-panel">
+            <header className="inspection-panel-header">
+              <div role="tablist" aria-label={english ? "Chart inspection" : "Просмотр графика"}>
+                {(["objects", "data"] as const).map((tab) => (
+                  <button
+                    type="button"
+                    key={tab}
+                    role="tab"
+                    id={`inspection-${tab}-tab`}
+                    data-inspection-tab={tab}
+                    aria-selected={inspectionTab === tab}
+                    aria-controls={`inspection-${tab}-view`}
+                    tabIndex={inspectionTab === tab ? 0 : -1}
+                    onClick={() => setInspectionTab(tab)}
+                    onKeyDown={(event) => {
+                      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                      event.preventDefault();
+                      const next =
+                        event.key === "Home"
+                          ? "objects"
+                          : event.key === "End"
+                            ? "data"
+                            : tab === "objects"
+                              ? "data"
+                              : "objects";
+                      setInspectionTab(next);
+                      event.currentTarget.parentElement
+                        ?.querySelector<HTMLButtonElement>(`[data-inspection-tab="${next}"]`)
+                        ?.focus();
+                    }}
+                  >
+                    {tab === "objects"
+                      ? t("Дерево объектов")
+                      : english
+                        ? "Data Window"
+                        : "Окно данных"}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="inspection-panel-close"
+                aria-label={english ? "Close panel" : "Закрыть панель"}
+                onClick={
+                  mobile ? controller.panel.closeMobile : (chartEditor ?? controller).toggleObjects
+                }
+              >
+                ×
+              </button>
+            </header>
+            <div
+              id="inspection-objects-view"
+              className="inspection-panel-content"
+              role="tabpanel"
+              aria-labelledby="inspection-objects-tab"
+              hidden={inspectionTab !== "objects"}
+            >
+              <ObjectTree onClose={mobile ? controller.panel.closeMobile : undefined} />
+            </div>
+            <div
+              id="inspection-data-view"
+              className="inspection-panel-content"
+              role="tabpanel"
+              aria-labelledby="inspection-data-tab"
+              hidden={inspectionTab !== "data"}
+            >
+              {!collapsed && state.objectPanel && inspectionTab === "data" && <DataWindow />}
+            </div>
+          </div>
         </TerminalContext>
       </div>
       {!mobile && (
@@ -72,8 +150,8 @@ export function RightPanel({ chartEditor }: { chartEditor?: TerminalController }
             aria-selected={!collapsed && state.objectPanel}
             aria-expanded={!collapsed && state.objectPanel}
             aria-controls="objects-view"
-            title={t("Дерево объектов")}
-            aria-label={t("Дерево объектов")}
+            title={english ? "Object Tree and Data Window" : "Дерево объектов и Окно данных"}
+            aria-label={english ? "Object Tree and Data Window" : "Дерево объектов и Окно данных"}
             onClick={() => select("objects")}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">

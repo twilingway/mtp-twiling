@@ -1,0 +1,164 @@
+.inspection-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+.inspection-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border);
+}
+.inspection-panel-header [role="tablist"] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--surface-hover, #222);
+}
+.inspection-panel-header [role="tab"] {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.inspection-panel-header [role="tab"][aria-selected="true"] {
+  background: var(--control-line, #444);
+  color: var(--text);
+  box-shadow: 0 1px 3px #0004;
+}
+.inspection-panel-close {
+  flex: 0 0 30px;
+  height: 34px;
+  padding: 0;
+  font-size: 24px;
+}
+.inspection-panel-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.inspection-panel-content[hidden] {
+  display: none;
+}
+.inspection-panel-content > .objects-panel {
+  position: static;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+}
+.inspection-panel-content > .objects-panel > header {
+  display: none;
+}
+.data-window {
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  font-size: 13px;
+  line-height: 20px;
+}
+.data-window-date {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid;
+  border-color: inherit;
+}
+.data-window-date time {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.data-window :is(.data-window-instrument, .data-window-group) {
+  padding: 8px 14px;
+  border-bottom: 1px solid;
+  border-color: inherit;
+}
+.data-window :is(h3, header) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  min-height: 32px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.data-window h3 {
+  font-weight: 600;
+}
+.data-window :is(h3 > span, header > h3) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.data-window svg {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.data-window header > button {
+  margin-left: auto;
+  flex: 0 0 32px;
+  height: 32px;
+  padding: 5px;
+}
+.data-window header > button:disabled {
+  cursor: default;
+}
+.data-window-group[data-hidden] > header {
+  opacity: 0.6;
+}
+.data-window dl {
+  margin: 8px 0;
+}
+.data-window dl > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: baseline;
+  min-height: 27px;
+}
+.data-window dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.data-window dd {
+  flex: 0 0 auto;
+  margin: 0;
+  max-width: 72%;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 800px) {
+  .inspection-panel-header [role="tab"],
+  .inspection-panel-close,
+  .data-window header > button {
+    min-height: 40px;
+  }
+  .data-window header > button {
+    flex-basis: 40px;
+  }
+}

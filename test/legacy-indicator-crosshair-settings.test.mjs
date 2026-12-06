@@ -61,7 +61,7 @@ function fixture(key, previous) {
 }
 
 test("each legacy indicator defaults its crosshair values on and can persist an independent choice", async () => {
-  const keys = ["ma", "ema", "volume", "mtp160", "mtp440", "mtp640", "mtpAll"];
+  const keys = ["ma", "ema", "volume"];
   for (const key of keys) {
     const f = fixture(key);
     let view = f.render();
@@ -83,6 +83,23 @@ test("each legacy indicator defaults its crosshair values on and can persist an 
       find(reopened.render(), (node) => node.props?.name === "crosshair-values").props.checked,
       false
     );
+  }
+});
+
+test("MTP settings omit the inactive crosshair switch without dropping stored profile options", async () => {
+  for (const key of ["mtp160", "mtp440", "mtp640", "mtpAll"]) {
+    const f = fixture(key, { crosshairValues: true, color: "#123456", width: 2 });
+    const view = f.render();
+    assert.equal(
+      find(view, (node) => node.props?.name === "crosshair-values"),
+      undefined
+    );
+    find(view, (node) => node.type === "form").props.onSubmit({
+      preventDefault() {},
+      currentTarget: { isConnected: true }
+    });
+    await Promise.resolve();
+    assert.equal(f.writes[0].indicatorOptions[key].crosshairValues, true);
   }
 });
 

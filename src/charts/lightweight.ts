@@ -1,4 +1,5 @@
 import { ColorType, CrosshairMode, createChart } from "lightweight-charts";
+import { indicatorPointReaders } from "./indicator-point-readers.js";
 import type { ISeriesPrimitive, Logical, Time, UTCTimestamp } from "lightweight-charts";
 import { MtpModel, activeMtpPeriods } from "../model/mtp.js";
 import { lightweightLegacyOrder } from "./lightweight-legacy-order.js";
@@ -396,7 +397,7 @@ export function makeLightweight(options: ChartOptions): ChartAdapter {
         camera.programmatic(() => link.setTimeWindow(data, window));
     },
     pointToPixel,
-    getTechnicalIndicatorValues: (timestamp) => (live.retired ? [] : technical.valuesAt(timestamp)),
+    ...indicatorPointReaders(() => ({ owner: technical, retired: live.retired })),
     getLegacyIndicatorValues: (timestamp) =>
       live.retired
         ? []

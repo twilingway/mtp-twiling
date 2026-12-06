@@ -3,11 +3,13 @@ import type { PointerEvent, SyntheticEvent } from "react";
 import type { ChartAdapter } from "../../charts/adapter.js";
 import type { TerminalController } from "./controller.js";
 import { cameraCurrent, userCameraAction } from "./controller-camera-sync.js";
+import { valueStripTarget } from "./chart-control-target.js";
 
 export function createCameraInput(controller: TerminalController) {
   const pointers = new Map<number, number>();
   let owned: ChartAdapter | null = null;
   const eligible = (event: SyntheticEvent) =>
+    !valueStripTarget(event.target) &&
     !(
       typeof Element !== "undefined" &&
       event.target instanceof Element &&

@@ -80,56 +80,43 @@
 }
 .indicator-crosshair-tooltip {
   position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   box-sizing: border-box;
   max-width: 100%;
-  overflow: auto;
-  overscroll-behavior: contain;
-  max-height: 260px;
+  overflow: hidden;
   border: 1px solid;
-  border-radius: 6px;
-  padding: 8px 10px;
+  border-radius: 3px;
+  padding: 4px 6px;
   font-size: 12px;
-  line-height: 20px;
-  box-shadow: 0 3px 14px #0005;
-  pointer-events: auto;
-}
-.indicator-tooltip-time {
-  opacity: 0.7;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 4px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 3px 14px #0005;
+  pointer-events: none;
 }
-.indicator-crosshair-tooltip section + section {
-  margin-top: 6px;
+.indicator-tooltip-group {
+  display: contents;
 }
-.indicator-crosshair-tooltip dl {
-  margin: 0;
-}
-.indicator-crosshair-tooltip dl > div {
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-}
-.indicator-crosshair-tooltip dt {
-  min-width: 0;
+.indicator-crosshair-tooltip [data-tooltip-value] {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.indicator-crosshair-tooltip dd {
-  margin: 0;
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
+.indicator-crosshair-tooltip[data-horizontal] {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-block: 0;
+  pointer-events: auto;
+  touch-action: pan-x;
+  scrollbar-width: none;
 }
-.indicator-crosshair-tooltip[data-compact] {
-  padding: 2px 6px;
-  white-space: nowrap;
+.indicator-crosshair-tooltip[data-horizontal] [data-tooltip-value] {
+  flex-shrink: 0;
+  max-width: none;
 }
-.indicator-crosshair-tooltip[data-compact] :is(section, dl) {
-  display: flex;
-  gap: 8px;
-}
-.indicator-crosshair-tooltip[data-compact] dt {
+.indicator-crosshair-tooltip[data-horizontal]::-webkit-scrollbar {
   display: none;
 }
 .technical-indicator-title {
@@ -147,8 +134,8 @@
 .technical-row-actions {
   visibility: hidden;
 }
-.technical-indicator-row:hover .technical-row-actions,
-.technical-indicator-row:focus-within .technical-row-actions {
+.technical-indicator-row:not(.indicator-widget):hover .technical-row-actions,
+.technical-indicator-row:not(.indicator-widget):focus-within .technical-row-actions {
   visibility: visible;
 }
 .technical-indicator-rows button {
@@ -232,26 +219,89 @@
   display: none;
 }
 #technical-indicator-settings {
-  width: min(600px, calc(100vw - 24px));
+  box-sizing: border-box;
+  inline-size: min(540px, calc(100dvw - 16px));
+  block-size: min(640px, calc(100dvh - 16px));
+  max-inline-size: none;
+  max-block-size: calc(100dvh - 16px);
+  min-inline-size: 0;
+  padding: 16px;
+  overflow: hidden;
+}
+#technical-indicator-settings[open] {
+  display: flex;
+  flex-direction: column;
+}
+#technical-indicator-settings > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+#technical-indicator-settings > header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  line-height: 1.25;
+}
+#technical-indicator-settings > header button {
+  flex: 0 0 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 26px;
 }
 .technical-settings {
-  max-height: 75vh;
-  overflow: auto;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+}
+.technical-settings-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 2px 4px 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 .technical-settings fieldset {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   border: 0;
-  margin: 12px 0;
+  margin: 0 0 14px;
+  padding: 0;
+}
+.technical-settings legend {
   padding: 8px 0;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 12px;
 }
 .technical-settings fieldset[hidden] {
   display: none;
 }
 .technical-settings-tabs {
   display: flex;
-  gap: 12px;
+  flex: none;
+  min-width: 0;
+  gap: 8px;
   border-bottom: 1px solid var(--border);
 }
 .technical-settings-tabs button {
+  flex: 1;
+  min-width: 0;
   border: 0;
   border-bottom: 3px solid transparent;
   background: transparent;
@@ -263,28 +313,100 @@
 }
 .technical-visibility-range {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) repeat(2, minmax(90px, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(60px, 0.75fr));
+  align-items: center;
+  gap: 8px;
 }
-.technical-visibility-range input[type="number"] {
-  width: 75px;
+.technical-settings .technical-visibility-range label {
+  gap: 4px;
+}
+.technical-settings .technical-visibility-range input[type="number"] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 4px;
 }
 .technical-settings label {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.technical-settings label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .technical-settings :is(input[type="number"], input[type="text"], input[type="time"], select) {
-  width: min(220px, 55%);
+  box-sizing: border-box;
+  flex: 0 1 52%;
+  min-width: 0;
+  max-width: 100%;
+  width: min(220px, 52%);
+  min-height: 38px;
+}
+.technical-settings .technical-flag {
+  justify-content: flex-start;
+  min-height: 30px;
+}
+.technical-settings .technical-flag input[type="checkbox"] {
+  order: -1;
 }
 .technical-output-style {
   border-top: 1px solid var(--border);
-  padding: 8px 0;
+  padding: 12px 0 8px;
 }
-.technical-output-style > label:first-child {
+.technical-output-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 58px;
+  gap: 8px;
+  align-items: end;
+}
+.technical-output-toolbar:has(.technical-style-plot) {
+  grid-template-columns: minmax(0, 1fr) 44px 58px 66px;
+}
+.technical-settings .technical-output-toolbar label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  margin: 0;
+}
+.technical-settings .technical-output-toolbar .technical-output-visible {
+  flex-direction: row;
+  align-items: center;
+  align-self: end;
+  min-height: 38px;
   justify-content: flex-start;
+  gap: 8px;
+}
+.technical-control-caption {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+.technical-settings .technical-output-toolbar input {
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px;
+}
+.technical-settings .technical-output-toolbar input[type="checkbox"] {
+  min-height: 16px;
+}
+.technical-style-plot {
+  min-width: 0;
 }
 .technical-settings input[type="checkbox"] {
   flex: 0 0 16px;
@@ -294,8 +416,13 @@
   padding: 0;
 }
 .technical-opacity input {
-  flex: 1;
-  min-width: 40px;
+  width: 100%;
+  min-width: 0;
+}
+.technical-settings .technical-opacity {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(40px, 1fr) 40px;
+  gap: 8px;
 }
 .technical-opacity output {
   min-width: 40px;
@@ -306,8 +433,81 @@
 }
 .technical-settings footer {
   display: flex;
+  flex: none;
   justify-content: flex-end;
   gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.technical-settings footer button {
+  min-height: 40px;
+  min-width: 92px;
+}
+.technical-plot-style-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 38px;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--control-line);
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface-input);
+}
+.technical-plot-style-trigger[aria-expanded="true"] {
+  border-color: var(--accent, #2962ff);
+}
+.technical-plot-style-trigger svg {
+  width: 30px;
+  height: 22px;
+  flex: 0 0 30px;
+}
+.technical-plot-style-popup {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  padding: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control-line);
+  border-radius: 7px;
+  background: var(--surface, #191e28);
+  color: var(--text);
+  box-shadow: 0 8px 28px #0006;
+}
+.technical-plot-style-popup button {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.technical-plot-style-popup button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+.technical-plot-style-popup button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent, #2962ff) 18%, transparent);
+}
+.technical-plot-style-popup svg {
+  width: 32px;
+  height: 22px;
+}
+.technical-plot-style-check {
+  color: var(--accent, #2962ff);
 }
 .indicator-widget {
   display: flex;
@@ -333,7 +533,20 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
+  visibility: hidden;
+  pointer-events: none;
+}
+.indicator-widget:is(:focus-within, [data-widget-touch="true"]):not([aria-hidden="true"])
+  .indicator-widget-actions,
+.indicator-widget:has(.indicator-widget-actions [aria-expanded="true"]) .indicator-widget-actions {
   visibility: visible;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .indicator-widget:hover .indicator-widget-actions {
+    visibility: visible;
+    pointer-events: auto;
+  }
 }
 .indicator-widget-actions button {
   display: inline-grid;
@@ -374,9 +587,6 @@
   background: color-mix(in srgb, var(--chart-background, #000) 65%, transparent);
 }
 @media (pointer: coarse) {
-  .technical-row-actions {
-    visibility: visible;
-  }
   .technical-pane-actions button {
     min-width: 28px;
     min-height: 24px;
@@ -407,15 +617,14 @@
   }
 }
 @media (max-width: 600px) {
+  #technical-indicator-settings {
+    padding: 12px;
+  }
   .technical-settings :is(input[type="number"], input[type="text"], input[type="time"], select) {
-    width: 100%;
-    min-width: 0;
     font-size: 16px;
   }
-  .technical-settings
-    label:has(> :is(input[type="number"], input[type="text"], input[type="time"], select)) {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
+  .technical-settings footer button {
+    flex: 1;
+    min-width: 0;
   }
 }

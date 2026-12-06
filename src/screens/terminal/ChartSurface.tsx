@@ -26,14 +26,10 @@ import { createChartDrawingSelection } from "./chart-drawing-selection-bridge.js
 import { bindNativePan, finishNativePan, type NativePan } from "./chart-native-pan.js";
 import { findChartDrawing } from "./chart-drawing-hit.js";
 import { drawingMarketContext } from "./drawing-market-context.js";
+import { chartControls, valueStripTarget, priceAxisResizeTarget } from "./chart-control-target.js";
+import { createValueStripGesture, plotPointerPixel as pixel } from "./chart-control-target.js";
 export { visibleDrawings } from "./visible-drawings.js";
 export { ChartCanvas } from "./ChartCanvas.js";
-const chartControls =
-  "[data-image-id],[data-price-axis-resize],.indicator-legend,.technical-pane-legends,.calendar-analysis-overlays,.drawing-finish,.annotation-inline-editor";
-
-function priceAxisResizeTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("[data-price-axis-resize]") !== null;
-}
 
 export function ChartGestures({
   children,
@@ -55,6 +51,7 @@ export function ChartGestures({
   const legacyVolume = state.preferences.engine === "kline" && state.preferences.indicators.volume;
   const minimumHeight = lowerCount ? 160 + 28 + 31 * (lowerCount + (legacyVolume ? 1 : 0)) : 0;
   const cameraInput = useCameraInput(controller);
+  const stripGesture = useMemo(createValueStripGesture, []);
   useEffect(() => bindNativePan(window, pan), []);
   useEffect(() => {
     drag.current = null;
@@ -66,14 +63,6 @@ export function ChartGestures({
     state.preferences.timeframe,
     state.activeTool
   ]);
-  const pixel = (event: {
-    clientX: number;
-    clientY: number;
-    currentTarget: HTMLDivElement;
-  }): PixelPoint => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-  };
   const measurement = useChartMeasurementInput(controller, state, pixel, chartControls);
   const inspectTouch = useCallback(() => {
     finishNativePan(pan);
@@ -110,6 +99,11 @@ export function ChartGestures({
           : "crosshair";
   };
   const { drawingInput, drawingPoint } = useChartDrawingInput(controller, state, body, drag);
+  const canvasOwns = (id: number) =>
+    drag.current?.pointerId === id ||
+    pan.current?.pointerId === id ||
+    drawingInput.owns(id) ||
+    ohlc.owns(id);
   const selection = useMemo(
     () =>
       createChartDrawingSelection(
@@ -317,6 +311,7 @@ export function ChartGestures({
       tabIndex={0}
       style={{ minHeight: minimumHeight }}
       onPointerDownCapture={(event) => {
+        if (stripGesture.down(event)) return;
         ohlc.track(event);
         if (priceAxisResizeTarget(event.target)) return;
         if (selection.down(event)) {
@@ -334,6 +329,7 @@ export function ChartGestures({
         } else ohlc.clear();
       }}
       onPointerMoveCapture={(event) => {
+        if (valueStripTarget(event.target)) return;
         if (priceAxisResizeTarget(event.target)) return;
         if (ohlc.owns(event.pointerId)) {
           ohlc.move(event, false);
@@ -354,6 +350,7 @@ export function ChartGestures({
         }
       }}
       onPointerUpCapture={(event) => {
+        if (valueStripTarget(event.target) && !drag.current && !pan.current) return;
         if (priceAxisResizeTarget(event.target)) return;
         if (selection.up(event)) {
           ohlc.clear();
@@ -366,11 +363,13 @@ export function ChartGestures({
         } else ohlc.clear();
       }}
       onWheelCapture={(event) => {
+        if (valueStripTarget(event.target)) return;
         selection.cancel();
         ohlc.clear();
         cameraInput.action(event);
       }}
       onPointerCancelCapture={(event) => {
+        if (stripGesture.cancelled(event, canvasOwns(event.pointerId))) return;
         if (selection.cancel(event)) {
           stop(event);
           return;
@@ -381,6 +380,7 @@ export function ChartGestures({
         cancel(event);
       }}
       onLostPointerCapture={(event) => {
+        if (stripGesture.cancelled(event, canvasOwns(event.pointerId))) return;
         if (selection.cancel(event)) return;
         ohlc.cancel(event);
         measurement.cancel(event);
@@ -394,6 +394,7 @@ export function ChartGestures({
           cancel(event);
       }}
       onPointerLeave={(event) => {
+        if (stripGesture.leave(event, canvasOwns(event.pointerId))) return;
         if (controller.getSnapshot().hoveredDrawingId)
           controller.update({ hoveredDrawingId: null });
         ohlc.leave();

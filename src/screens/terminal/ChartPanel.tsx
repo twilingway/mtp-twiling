@@ -215,7 +215,7 @@ export function ChartPanel({
           <ImageLayer drawingProjection={drawingProjection} />
           <DrawingAxisLabels drawingProjection={drawingProjection} />
           <CandleCountdown drawingProjection={drawingProjection} />
-          <IndicatorCrosshairTooltip metrics={metrics} />
+          <IndicatorCrosshairTooltip metrics={metrics} drawingProjection={drawingProjection} />
           <SupplementalStudyStatusContext.Provider value={studyStatus}>
             <TechnicalIndicatorPanels metrics={metrics} />
           </SupplementalStudyStatusContext.Provider>

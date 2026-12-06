@@ -71,6 +71,7 @@ function settings(id, locale = "ru") {
       }
     },
     "react/jsx-runtime": jsx,
+    "react-dom": { createPortal: (children) => children },
     "screens/terminal/context.js": { useTerminal: () => ({ controller, state }) },
     "screens/terminal/MarketBreadthContext.js": { useMarketBreadth: () => null },
     "screens/terminal/Modal.js": { Modal: () => null },

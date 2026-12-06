@@ -10,7 +10,13 @@ const { technicalCrosshairValues } = load("model/indicator-crosshair-values.ts")
 const { createTechnicalIndicatorInstance: make } = load("model/technical-indicators/instances.ts");
 const { legacyCrosshairValues } = load("charts/legacy-crosshair-values.ts");
 const { MtpModel } = load("model/mtp.ts");
-const { indicatorTooltipGroups, placeIndicatorTooltip } = load("model/indicator-tooltip.ts");
+const {
+  indicatorTooltipGroups,
+  indicatorTooltipSize,
+  placeIndicatorTooltip,
+  separateIndicatorTooltips,
+  indicatorTooltipCollisionRows
+} = load("model/indicator-tooltip.ts");
 const bars = Array.from({ length: 60 }, (_, index) => ({
   timestamp: Date.UTC(2026, 11, 1) + index * 60_000,
   open: 100 + index,
@@ -176,7 +182,7 @@ test("crosshair value UI selects hovered history, respects precision and status 
   };
   const jsx = (type, props) => ({ type, props });
   const ui = sourceModules({
-    react: {},
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "screens/terminal/context.tsx": {
       useTerminal: (select) => ({ controller, state: select(state) })
@@ -200,6 +206,10 @@ test("crosshair value UI selects hovered history, respects precision and status 
   const snapshot = ui.selectIndicatorCrosshairState(state);
   assert.equal(snapshot.timestamp, bars[0].timestamp);
   assert.equal("dialog" in snapshot, false);
+  for (const indicator of ["mtp160", "mtp440", "mtp640", "mtpAll"]) {
+    state.preferences.indicators[indicator] = true;
+    assert.equal(ui.LegacyIndicatorCrosshairValues({ indicator }), null);
+  }
 });
 
 test("workspace linked hover updates each controller's candle without clearing the native source or echoing", () => {
@@ -315,11 +325,11 @@ test("floating values are enabled by default and independent of status values, h
   );
 });
 
-test("hovering one main candle renders simultaneous cards in price, ATR and multioutput SMI panes for both engines", () => {
+test("hovering the price candle shows compact ATR and SMI values while leaving the price pane to OHLC", () => {
   const instances = [
     make("sma", "price"),
-    make("atr", "atr", { pane: { kind: "pane", id: "atr" } }),
-    make("smi", "smi", { pane: { kind: "pane", id: "smi" } })
+    make("atr", "atr", { pane: { kind: "pane", id: "atr" }, display: { precision: 8 } }),
+    make("smi", "smi", { pane: { kind: "pane", id: "smi" }, display: { precision: 8 } })
   ];
   const cache = new TechnicalRenderData();
   cache.setData(bars);
@@ -348,6 +358,7 @@ test("hovering one main candle renders simultaneous cards in price, ATR and mult
     controller = {
       chart: {
         pointToPixel: () => ({ x: 300, y: 120 }),
+        indicatorPointToPixel: (_timestamp, id) => ({ x: 30, y: id.startsWith("atr") ? 480 : 620 }),
         getTechnicalIndicatorValues(timestamp) {
           queries.push(timestamp);
           return cache.valuesAt(timestamp);
@@ -358,6 +369,7 @@ test("hovering one main candle renders simultaneous cards in price, ATR and mult
     jsx = (type, props) => ({ type, props });
   const { IndicatorCrosshairTooltip } = sourceModules({
     react: {
+      useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
       useRef: () => ({ current: null }),
       useState: (initial) => [initial, () => {}],
       useEffect() {}
@@ -373,16 +385,72 @@ test("hovering one main candle renders simultaneous cards in price, ATR and mult
       cards = tree.props.children;
     assert.deepEqual(
       cards.map((card) => card.props["data-indicator-tooltip-pane"]),
-      ["price", "pane:atr", "pane:smi"]
+      ["pane:atr", "pane:smi"]
     );
-    const smi = cards[2].props.children[1][0];
-    assert.equal(
-      smi.props.children[1].props.children.length,
-      2,
-      "both SMI outputs share the same selected candle"
-    );
+    const smi = cards[1].props.children[0];
+    assert.equal(smi.props.children.length, 2, "both SMI outputs share the same selected candle");
     assert.ok(queries.every((timestamp) => timestamp === bars[30].timestamp));
-    assert.ok(cards.every((card, index) => card.props.style.top >= metrics[index].top));
+    assert.ok(cards.every((card, index) => card.props.style.top >= metrics[index + 1].top));
+    assert.equal(cards[0].props.style.top + cards[0].props.style.maxHeight / 2, 480);
+    assert.equal(cards[1].props.style.top + cards[1].props.style.maxHeight / 2, 620);
+    for (const card of cards) {
+      assert.ok(card.props.style.width < 250, "bubble width follows its values");
+      assert.equal(card.props.style.maxHeight, 26);
+      for (const group of card.props.children)
+        for (const output of group.props.children) {
+          assert.equal(output.type, "span");
+          assert.match(
+            output.props.children,
+            /^[\d.,−—\-\s]+$/u,
+            "only numerical output is visible"
+          );
+        }
+    }
+    const narrow = IndicatorCrosshairTooltip({
+      metrics: [{ key: "pane:smi", top: 400, height: 30, width: 100 }]
+    }).props.children[0];
+    assert.equal(narrow.props["data-horizontal"], true);
+    assert.equal(narrow.props.tabIndex, 0, "overflow values can be read with the keyboard");
+    assert.equal(narrow.props.style.maxHeight, 20);
+    assert.equal(
+      narrow.props.children[0].props.children.length,
+      2,
+      "no output is dropped in a low pane"
+    );
+    const shared = [
+      ...instances,
+      make("atr", "atr-copy", {
+        pane: { kind: "pane", id: "atr" },
+        display: { precision: 8 },
+        styles: {
+          value: { visible: true, color: "#00ff88", width: 1, opacity: 1, lineStyle: "solid" }
+        }
+      })
+    ];
+    cache.compile(shared);
+    state = { ...state, preferences: { ...state.preferences, technicalIndicators: shared } };
+    const atrCards = IndicatorCrosshairTooltip({ metrics }).props.children.filter(
+      (card) => card.props["data-indicator-tooltip-pane"] === "pane:atr"
+    );
+    assert.equal(atrCards.length, 2, "both coincident ATR instances have their own pill");
+    const [a, b] = atrCards.map((card) => card.props.style);
+    assert.equal(a.top, b.top);
+    assert.ok(a.left + a.width <= b.left || b.left + b.width <= a.left);
+    const merged = IndicatorCrosshairTooltip({
+      metrics: [{ key: "pane:atr", top: 401, height: 150, width: 160 }]
+    }).props.children;
+    assert.equal(merged.length, 1, "an infeasible row becomes one readable strip");
+    assert.equal(merged[0].props["data-merged"], true);
+    assert.equal(merged[0].props["data-horizontal"], true);
+    assert.equal(merged[0].props.tabIndex, 0);
+    assert.equal(merged[0].props.children.length, 2, "both indicator groups remain available");
+    assert.equal(merged[0].props.style.top + merged[0].props.style.maxHeight / 2, 480);
+    assert.notEqual(
+      merged[0].props.children[0].props.children[0].props.style.color,
+      merged[0].props.children[1].props.children[0].props.style.color
+    );
+    cache.compile(instances);
+    state = { ...state, preferences: { ...state.preferences, technicalIndicators: instances } };
   }
   state = { ...state, crosshairBar: null };
   assert.equal(
@@ -392,7 +460,12 @@ test("hovering one main candle renders simultaneous cards in price, ATR and mult
   );
 });
 
-test("indicator card geometry stays in its own pane and caps a 160-output MTP card", () => {
+test("compact tooltip follows value width, wraps multiple outputs and stays in its own pane", () => {
+  assert.deepEqual(indicatorTooltipSize(["3 929,3"], 320), { width: 63, height: 26 });
+  assert.deepEqual(indicatorTooltipSize(["—"], 320), { width: 26, height: 26 });
+  const multi = indicatorTooltipSize(["123456.78", "987654.32", "234567.89"], 180);
+  assert.equal(multi.width, 172);
+  assert.equal(multi.height, 44);
   const pane = { top: 400, width: 180, height: 90 },
     position = placeIndicatorTooltip({ x: 170, y: 480 }, pane, { width: 250, height: 4000 });
   assert.equal(position.left, 0);
@@ -405,8 +478,53 @@ test("indicator card geometry stays in its own pane and caps a 160-output MTP ca
       { top: 0, width: 1000, height: 1000 },
       { width: 250, height: 4000 }
     ).maxHeight,
-    260
+    1000
   );
+});
+
+test("two overlapping indicator curves keep separately readable pills at their native Y level", () => {
+  const pane = { top: 400, width: 240, height: 100 },
+    card = { width: 63, height: 26 };
+  for (const x of [2, 100, 235]) {
+    const first = placeIndicatorTooltip({ x, y: 450 }, pane, card),
+      second = placeIndicatorTooltip({ x, y: 450 }, pane, card, [first]);
+    assert.equal(first.top + first.maxHeight / 2, 450);
+    assert.equal(second.top + second.maxHeight / 2, 450);
+    assert.ok(first.left + first.width <= second.left || second.left + second.width <= first.left);
+    assert.ok(second.left >= 0 && second.left + second.width <= pane.width);
+  }
+  const narrow = { top: 0, width: 240, height: 100 },
+    wide = { width: 112, height: 26 },
+    first = placeIndicatorTooltip({ x: 96, y: 40 }, narrow, wide),
+    second = placeIndicatorTooltip({ x: 96, y: 40 }, narrow, wide, [first]),
+    boxes = separateIndicatorTooltips(narrow.width, [first, second]);
+  assert.ok(boxes[0].left + boxes[0].width + 6 <= boxes[1].left);
+  assert.ok(boxes[0].left >= 0 && boxes[1].left + boxes[1].width <= narrow.width);
+  assert.ok(boxes.every((box) => box.top + box.maxHeight / 2 === 40));
+  assert.equal(first.left, 108, "batch layout does not mutate its input");
+  const infeasible = separateIndicatorTooltips(174, [first, second]);
+  assert.deepEqual(
+    indicatorTooltipCollisionRows(infeasible),
+    [[0, 1]],
+    "both 112px values must be merged instead of obscured in a 174px pane"
+  );
+});
+
+test("all MTP variants omit internal MA values despite previously enabled profile flags", () => {
+  for (const engine of ["tradingview", "kline"])
+    for (const key of ["mtp160", "mtp440", "mtp640", "mtpAll"])
+      assert.deepEqual(
+        indicatorTooltipGroups(
+          "price",
+          engine,
+          [],
+          [],
+          [{ instanceId: key, outputId: "SMA 4", value: 100, color: "#0088ff" }],
+          { [key]: true },
+          { indicatorOptions: { [key]: { crosshairValues: true } } }
+        ),
+        []
+      );
 });
 
 test("ATR Default inherits instrument decimals consistently in both renderers, legend and hover card", () => {
@@ -415,6 +533,7 @@ test("ATR Default inherits instrument decimals consistently in both renderers, l
     controller = {
       chart: {
         pointToPixel: () => ({ x: 100, y: 100 }),
+        indicatorPointToPixel: () => ({ x: 100, y: 100 }),
         getTechnicalIndicatorValues: () => [
           { instanceId: "atr", outputId: "value", value: 1.23456, color: "#ff0000" }
         ],
@@ -423,6 +542,7 @@ test("ATR Default inherits instrument decimals consistently in both renderers, l
     },
     uiLoad = sourceModules({
       react: {
+        useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
         useRef: () => ({ current: null }),
         useState: (value) => [value, () => {}],
         useEffect() {}
@@ -545,12 +665,19 @@ for (const engine of ["lightweight", "kline"]) {
   test(`${engine} global drawing and indicator locks preserve read-only native hover and every pane's values after readiness`, () => {
     let hovered = null;
     const instances = [
-      make("sma", "price"),
-      make("atr", "atr", { pane: { kind: "pane", id: "atr" } }),
-      make("smi", "smi", { pane: { kind: "pane", id: "smi" } })
-    ],
-      settings = { drawingTools: { drawingsLocked: true, indicatorsLocked: true, cursor: "crosshair" } },
-      fixture = nativeFixture(engine, instances, { settings, onCrosshair: (bar) => { hovered = bar; } });
+        make("sma", "price"),
+        make("atr", "atr", { pane: { kind: "pane", id: "atr" } }),
+        make("smi", "smi", { pane: { kind: "pane", id: "smi" } })
+      ],
+      settings = {
+        drawingTools: { drawingsLocked: true, indicatorsLocked: true, cursor: "crosshair" }
+      },
+      fixture = nativeFixture(engine, instances, {
+        settings,
+        onCrosshair: (bar) => {
+          hovered = bar;
+        }
+      });
     fixture.adapter.setData(bars, false);
     fixture.ready();
     fixture.emit("crosshair", {
@@ -565,8 +692,20 @@ for (const engine of ["lightweight", "kline"]) {
     assert.equal(hovered, bars[30]);
     const values = fixture.adapter.getTechnicalIndicatorValues(hovered.timestamp);
     assert.ok(values.every((value) => value.value !== null));
-    for (const [paneKey, id] of [["price", "price"], ["pane:atr", "atr"], ["pane:smi", "smi"]]) {
-      const groups = indicatorTooltipGroups(paneKey, engine === "lightweight" ? "tradingview" : engine, instances, values, [], {}, settings);
+    for (const [paneKey, id] of [
+      ["price", "price"],
+      ["pane:atr", "atr"],
+      ["pane:smi", "smi"]
+    ]) {
+      const groups = indicatorTooltipGroups(
+        paneKey,
+        engine === "lightweight" ? "tradingview" : engine,
+        instances,
+        values,
+        [],
+        {},
+        settings
+      );
       assert.equal(groups.length, 1);
       assert.equal(groups[0].id, id);
       assert.equal(groups[0].values.length, id === "smi" ? 2 : 1);

@@ -168,8 +168,19 @@ test("mobile objects use their exact drawing settings and return control to the 
   const { ObjectTree } = load("screens/terminal/drawings/ObjectTree.js");
   const rightPanel = RightPanel();
   assert.equal(
-    find(rightPanel, (node) => node.props?.role === "tablist"),
+    find(rightPanel, (node) => node.props?.className === "right-panel-tools"),
     null
+  );
+  const inspectionTabs = find(
+    rightPanel,
+    (node) =>
+      node.props?.role === "tablist" &&
+      node.props.children?.some((child) => child.props?.id === "inspection-data-tab")
+  );
+  assert.equal(inspectionTabs.props.children.length, 2);
+  assert.equal(
+    find(rightPanel, (node) => node.props?.id === "inspection-objects-tab").props["aria-selected"],
+    true
   );
   const objects = find(rightPanel, (node) => node.type === ObjectTree);
   const tree = ObjectTree(objects.props);
@@ -186,6 +197,8 @@ test("desktop keeps its two panel tabs and original object close behavior", () =
   const { RightPanel } = load("screens/terminal/RightPanel.js");
   const { ObjectTree } = load("screens/terminal/drawings/ObjectTree.js");
   const panel = RightPanel();
-  assert.equal(find(panel, (node) => node.props?.role === "tablist").props.children.length, 2);
+  const panelTabs = find(panel, (node) => node.props?.className === "right-panel-tools");
+  assert.equal(panelTabs.props.role, "tablist");
+  assert.equal(panelTabs.props.children.length, 2);
   assert.equal(find(panel, (node) => node.type === ObjectTree).props.onClose, undefined);
 });

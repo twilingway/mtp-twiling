@@ -14,22 +14,28 @@ export function DrawingToolSheet({
 }: DrawingToolbarMenuProps) {
   const overlay = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
+  const dismissal = useRef({ restoreFocus: true, outsideTouch: false });
   const [path, setPath] = useState<ToolbarMenuItem[]>([]);
   const level = path.at(-1);
   const current = level?.children ?? sections;
   const items = current.flatMap((part) => part.items);
+  const close = (restoreFocus = true) => {
+    dismissal.current.restoreFocus = restoreFocus;
+    onClose(restoreFocus);
+  };
   const back = () => setPath((previous) => previous.slice(0, -1));
   const open = (item: ToolbarMenuItem) => {
     if (item.disabled) return;
     if (item.children) setPath((previous) => [...previous, item]);
     else {
       // Toggles remain available; choosing a tool always closes, including the current tool.
-      if (item.kind !== "checkbox") onClose(true);
+      if (item.kind !== "checkbox") close(true);
       item.action?.();
     }
   };
 
   useLayoutEffect(() => {
+    const dismissalState = dismissal.current;
     const bodyOverflow = document.body.style.overflow;
     const htmlOverflow = document.documentElement.style.overflow;
     const background = Array.from(document.body.children).filter(
@@ -48,7 +54,7 @@ export function DrawingToolSheet({
       background.forEach((element, index) => {
         element.inert = inert[index] ?? false;
       });
-      if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      if (dismissalState.restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
     };
   }, [anchor]);
 
@@ -67,7 +73,7 @@ export function DrawingToolSheet({
     event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
-      onClose(true);
+      close(true);
       return;
     }
     if (event.key === "Tab") {
@@ -106,7 +112,7 @@ export function DrawingToolSheet({
       if (target?.hasAttribute("data-favorite"))
         row?.querySelector<HTMLButtonElement>("[data-menu-item]")?.focus({ preventScroll: true });
       else if (path.length) back();
-      else onClose(true);
+      else close(true);
     }
   };
 
@@ -115,14 +121,18 @@ export function DrawingToolSheet({
       ref={overlay}
       className="drawing-tool-sheet-overlay"
       onKeyDown={keyDown}
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        dismissal.current.outsideTouch =
+          event.pointerType === "touch" && event.target === event.currentTarget;
+        event.stopPropagation();
+      }}
       onPointerUp={(event) => event.stopPropagation()}
       onTouchStart={(event) => event.stopPropagation()}
       onTouchEnd={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
-        if (event.target === event.currentTarget) onClose(true);
+        if (event.target === event.currentTarget) close(!dismissal.current.outsideTouch);
       }}
     >
       <div
