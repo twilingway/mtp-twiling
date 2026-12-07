@@ -20,6 +20,12 @@ import {
   completeRestoreRecovery
 } from "../../services/restore-recovery-journal.js";
 import { resetSharedChartCamera } from "../../services/chart-camera.js";
+import { observeHistoryResumeLifecycle } from "../../services/history-resume-lifecycle.js";
+import {
+  backgroundHistoryTailTargets,
+  resumeHistoryTailTargets,
+  suspendHistoryTailTargets
+} from "./history-tail-reconciler.js";
 const cancelled = () => new DOMException("Отключено", "AbortError");
 
 export class TerminalSession {
@@ -33,6 +39,7 @@ export class TerminalSession {
   private readonly transitionPauses = new WeakMap<MarketClient, boolean>();
   private liveFrame: number | null = null;
   private reconnectClient: MarketClient | null = null;
+  private stopResumeLifecycle: (() => void) | undefined;
   private sessionWrites: Promise<void> = Promise.resolve();
   constructor(private readonly bridge: SessionBridge) {}
   private current(lifecycle: number, activation?: number, client?: MarketClient): boolean {
@@ -84,6 +91,21 @@ export class TerminalSession {
     let activation = this.activation;
     window.addEventListener("online", this.onOnline);
     window.addEventListener("pagehide", this.onPageHide);
+    this.stopResumeLifecycle?.();
+    this.stopResumeLifecycle = observeHistoryResumeLifecycle({
+      background: () => {
+        if (this.client) backgroundHistoryTailTargets(this.client);
+      },
+      suspend: () => {
+        if (this.client) suspendHistoryTailTargets(this.client);
+      },
+      resume: () => {
+        if (!this.disposed && this.client) {
+          this.client.wakeTransports();
+          resumeHistoryTailTargets(this.client);
+        }
+      }
+    });
     try {
       const session = await storage.restoreSession();
       if (!this.current(lifecycle, activation)) return;
@@ -121,6 +143,8 @@ export class TerminalSession {
     )
       return;
     const lifecycle = this.lifecycle;
+    // The lifecycle observer wakes ready transports; an empty valid series is not a cold client.
+    if (state.marketReady) return;
     this.reconnectClient = client;
     void client
       .start()
@@ -157,6 +181,8 @@ export class TerminalSession {
     if (client) void client.close().catch(() => undefined);
     window.removeEventListener("online", this.onOnline);
     window.removeEventListener("pagehide", this.onPageHide);
+    this.stopResumeLifecycle?.();
+    this.stopResumeLifecycle = undefined;
   }
   private cancelLiveFrame(): void {
     if (this.liveFrame !== null) cancelAnimationFrame(this.liveFrame);
@@ -196,17 +222,17 @@ export class TerminalSession {
     });
     client.addEventListener("market-reconnect", (event) => {
       const state = this.bridge.getState(),
-        row = selectedMarketRow(state.rows, state.preferences),
         source = (event as CustomEvent<PublicMarketReconnect>).detail;
       if (
         valid() &&
         !state.profileTransition &&
         !state.importingBackup &&
-        !state.importRecoveryRequired &&
-        row?.providerRef?.provider === source.provider &&
-        row.providerRef.category === source.category
+        !state.importRecoveryRequired
       )
-        void this.bridge.loadHistory(true).catch(() => undefined);
+        resumeHistoryTailTargets(client, source);
+    });
+    client.addEventListener("bank-reconnect", () => {
+      if (valid()) resumeHistoryTailTargets(client, "bank");
     });
     client.addEventListener("candle", (event) => {
       const state = this.bridge.getState();
@@ -225,6 +251,7 @@ export class TerminalSession {
         detail.interval !== TIMEFRAMES[state.preferences.timeframe].stream
       )
         return;
+      this.bridge.beforeLiveCandle?.(detail.bar);
       this.bridge.mutateCandles(updateCandleList([...state.candles], detail.bar));
       if (this.liveFrame !== null) return;
       this.liveFrame = requestAnimationFrame(() => {

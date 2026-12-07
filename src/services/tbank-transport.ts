@@ -46,6 +46,10 @@ export class BankTransport {
   private requestQueue: Promise<void> = Promise.resolve();
   private nextRequest = 0;
   private lastMessage = 0;
+  private connectDeadline = 0;
+  private reconnectDeadline = 0;
+  private terminalAuth = false;
+  private generation = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private healthTimer: ReturnType<typeof setInterval> | undefined;
   private readonly lifetime = new AbortController();
@@ -133,17 +137,23 @@ export class BankTransport {
     return result;
   }
   connect(): void {
-    if (this.closed) return;
+    if (this.closed || this.terminalAuth || Date.now() < this.reconnectDeadline) return;
     this.clock.reset();
     clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+    this.reconnectDeadline = 0;
+    this.retireSocket();
     this.callbacks.connecting();
-    if (this.socket) {
-      this.socket.onclose = null;
-      this.socket.onerror = null;
-      this.socket.close();
+    if (this.closed || this.terminalAuth) return;
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(STREAM, ["json", this.token]);
+    } catch {
+      this.scheduleReconnect(1000);
+      return;
     }
-    const socket = new WebSocket(STREAM, ["json", this.token]);
     this.socket = socket;
+    this.connectDeadline = Date.now() + 10_000;
     let opened = false;
     socket.onopen = () => {
       if (this.closed || socket !== this.socket || opened) return;
@@ -157,7 +167,6 @@ export class BankTransport {
     socket.onmessage = (event) => {
       if (this.closed || socket !== this.socket || typeof event.data !== "string") return;
       const receivedAt = Date.now();
-      this.lastMessage = receivedAt;
       let parsed: unknown;
       try {
         parsed = JSON.parse(event.data);
@@ -166,6 +175,7 @@ export class BankTransport {
       }
       const data = object(parsed);
       if (data) {
+        this.lastMessage = receivedAt;
         this.clock.observe(object(data.ping)?.time, receivedAt);
         this.callbacks.data(data);
       }
@@ -176,29 +186,60 @@ export class BankTransport {
     };
     socket.onclose = (event) => {
       if (this.closed || socket !== this.socket) return;
+      this.terminalAuth = event.code === 4016;
+      this.retireSocket();
+      if (!this.terminalAuth)
+        this.scheduleReconnect(
+          event.code === 4008
+            ? 60000
+            : Math.min(30000, 1000 * 2 ** this.retry++) + Math.random() * 500
+        );
       this.callbacks.error(
         event.code === 4016
           ? "Токен недействителен или отозван."
           : "Поток прерван. Переподключаемся…"
       );
-      if (event.code !== 4016)
-        this.reconnectTimer = setTimeout(
-          () => this.connect(),
-          event.code === 4008
-            ? 60000
-            : Math.min(30000, 1000 * 2 ** this.retry++) + Math.random() * 500
-        );
     };
     clearInterval(this.healthTimer);
-    this.healthTimer = setInterval(() => {
-      if (
-        !this.closed &&
-        socket === this.socket &&
-        socket.readyState === WebSocket.OPEN &&
-        Date.now() - this.lastMessage > 45000
-      )
-        socket.close(1000, "reconnect");
-    }, 15000);
+    this.healthTimer = setInterval(() => this.wake(), 15000);
+  }
+  wake(): void {
+    if (this.closed || this.terminalAuth) return;
+    const now = Date.now();
+    if (now < this.reconnectDeadline) return;
+    const socket = this.socket;
+    if (socket?.readyState === 0 && now < this.connectDeadline) return;
+    if (
+      socket &&
+      (socket.readyState === 1 || socket.readyState === 2) &&
+      now - this.lastMessage < 45000
+    )
+      return;
+    this.connect();
+  }
+  private scheduleReconnect(delayMs: number): void {
+    clearTimeout(this.reconnectTimer);
+    const generation = this.generation;
+    this.reconnectDeadline = Date.now() + delayMs;
+    this.reconnectTimer = setTimeout(() => {
+      if (this.closed || generation !== this.generation) return;
+      this.reconnectDeadline = 0;
+      this.connect();
+    }, delayMs);
+  }
+  private retireSocket(): void {
+    this.generation++;
+    clearInterval(this.healthTimer);
+    this.healthTimer = undefined;
+    const socket = this.socket;
+    this.socket = null;
+    if (!socket) return;
+    socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+    try {
+      socket.close();
+    } catch {
+      /* The retired socket has no owner callbacks. */
+    }
   }
   send(data: object): void {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(data));
@@ -208,15 +249,6 @@ export class BankTransport {
     this.clock.reset();
     this.lifetime.abort();
     clearTimeout(this.reconnectTimer);
-    clearInterval(this.healthTimer);
-    const socket = this.socket;
-    this.socket = null;
-    if (socket) {
-      socket.onopen = null;
-      socket.onmessage = null;
-      socket.onclose = null;
-      socket.onerror = null;
-      socket.close();
-    }
+    this.retireSocket();
   }
 }

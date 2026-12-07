@@ -14,8 +14,9 @@ import { assertBankRequest } from "./market-bank-cache.js";
 import { lastPriceSubscription } from "./market-subscriptions.js";
 import { BankCandleStream } from "./tbank-candle-stream.js";
 import { resolveWatchlist, quotation, normaliseCandles } from "../model/market-model.js";
-import { TIMEFRAMES, splitRanges, subtractRanges, mergeCandles } from "../model/history-codec.js";
-import { historyRequestWindow, shiftTimeframe } from "../model/intervals/calendar.js";
+import { TIMEFRAMES, mergeCandles } from "../model/history-codec.js";
+import { historyRequestWindow } from "../model/intervals/calendar.js";
+import { planHistoryRangeRequests, historyRangeCovered } from "./history-range-revalidation.js";
 import { nativeTimeframe } from "../model/intervals/native-timeframes.js";
 import type {
   Catalog,
@@ -328,6 +329,9 @@ export class TBankClient extends EventTarget {
   connect(): void {
     this.transport.connect();
   }
+  wake(): void {
+    if (!this.closed && !this.cachePaused) this.transport.wake();
+  }
   private receive(data: Record<string, unknown>): void {
     const prices = object(data.subscribeLastPriceResponse);
     if (prices) {
@@ -387,7 +391,7 @@ export class TBankClient extends EventTarget {
     symbol: string,
     timeframe: Timeframe,
     range: HistoryRange,
-    { signal, onProgress, uid }: CandleOptions = {},
+    { signal, onProgress, uid, revalidateRange }: CandleOptions = {},
     select = true
   ): Promise<CandleResult> {
     signal?.throwIfAborted();
@@ -416,19 +420,17 @@ export class TBankClient extends EventTarget {
         cached: true,
         requests: 0
       };
-    const coverage = await this.cache.loadCoverage(this.owner, row.uid, timeframe);
+    const coverage =
+      revalidateRange === true ? [] : await this.cache.loadCoverage(this.owner, row.uid, timeframe);
     signal?.throwIfAborted();
-    const closedTo = Math.min(range.to, shiftTimeframe(Date.now(), timeframe, -2));
-    const gaps = subtractRanges(range.from, Math.max(range.from, closedTo), coverage);
-    const recent = coverage.find(
-      (covered) =>
-        covered.from <= closedTo &&
-        covered.to >= shiftTimeframe(range.to, timeframe, -1) &&
-        Date.now() - (covered.fetchedAt ?? 0) < 15000
+    const pieces = planHistoryRangeRequests(
+      range,
+      timeframe,
+      coverage,
+      Date.now(),
+      "bank",
+      revalidateRange
     );
-    if (closedTo < range.to && !recent)
-      gaps.push({ from: Math.max(range.from, closedTo), to: range.to });
-    const pieces = splitRanges(gaps, timeframe);
     let bars = cached;
     if (cached.length)
       onProgress?.({ candles: bars, cached: true, completed: 0, total: pieces.length });
@@ -471,7 +473,8 @@ export class TBankClient extends EventTarget {
       candles: bars.filter((bar) => bar.timestamp >= range.from && bar.timestamp <= range.to),
       source: "Т‑Инвестиции · напрямую",
       cached: !!cached.length,
-      requests: pieces.length
+      requests: pieces.length,
+      requestedRangeCovered: this.authenticated && historyRangeCovered(range, pieces, coverage)
     };
   }
   close(): Promise<void> {

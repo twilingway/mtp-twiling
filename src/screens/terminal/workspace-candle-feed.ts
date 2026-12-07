@@ -2,6 +2,7 @@ import { mergeCandles, TIMEFRAMES, updateCandleList } from "../../model/history-
 import { historyRequestWindow } from "../../model/intervals/calendar.js";
 import type { Candle, HistoryRange, Timeframe } from "../../model/types.js";
 import type { MarketClient } from "../../services/market-client.js";
+import type { CandleResult } from "../../services/types.js";
 
 type CandleSource = Pick<MarketClient, "loadCandles" | "watchCandles">;
 type FeedOutcome = "ready" | "empty" | "error";
@@ -13,8 +14,9 @@ interface CandleFeedOptions {
   initial: Candle[];
   active: () => boolean;
   replace: (candles: Candle[], final: boolean) => void;
+  beforeLive?: (bar: Candle) => void;
   update: (bar: Candle, candles: Candle[]) => void;
-  settle: (outcome: FeedOutcome, hasData: boolean) => void;
+  settle: (outcome: FeedOutcome, hasData: boolean, result?: CandleResult) => void;
 }
 
 const dayMs = 86_400_000;
@@ -60,6 +62,7 @@ export function startWorkspaceCandleFeed(
         (event) => {
           if (!active() || event.uid !== uid || event.interval !== TIMEFRAMES[timeframe].stream)
             return;
+          options.beforeLive?.(event.bar);
           if (loading) live.set(event.bar.timestamp, event.bar);
           snapshot = updateCandleList(snapshot, event.bar);
           options.update(event.bar, snapshot);
@@ -74,8 +77,10 @@ export function startWorkspaceCandleFeed(
       });
       if (!active()) return;
       replace(result.candles, true, result.cached && result.requests === 0);
-      options.settle(history.length ? "ready" : "empty", snapshot.length > 0);
+      loading = false;
+      options.settle(history.length ? "ready" : "empty", snapshot.length > 0, result);
     } catch {
+      loading = false;
       if (active()) options.settle("error", snapshot.length > 0);
     } finally {
       loading = false;

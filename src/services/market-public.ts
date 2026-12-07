@@ -3,8 +3,7 @@ import {
   BybitStream,
   loadCatalog,
   loadHistory,
-  loadQuotes,
-  nativeInterval
+  loadQuotes
 } from "./providers/bybit/index.js";
 import type { BybitCatalog, BybitCategory } from "./providers/bybit/types.js";
 import type { BybitStreamOptions } from "./providers/bybit/websocket.js";
@@ -19,7 +18,8 @@ import type { TurnoverInterval } from "../model/technical-indicators/ta-batch-vo
 import { loadPublicQuoteTurnover } from "./market-turnover.js";
 import { loadPublicIntrabarVolume } from "./market-intrabar-volume.js";
 import { okxSpotTradeSource } from "./market-spot-trades.js";
-import { okxNativeInterval } from "./providers/okx/market.js";
+import { candleSeries } from "./public-transport-series.js";
+import type { PublicSeries, PublicStream } from "./public-transport-series.js";
 import {
   knownBybitMarkets,
   marketTuple,
@@ -36,8 +36,8 @@ import type { PublicCandle, PublicQuote } from "./market-public-mapping.js";
 import { OkxMarket, PUBLIC_CATALOG_MAX_AGE_MS } from "./market-okx.js";
 import type { OkxMarketOptions } from "./market-okx.js";
 import { CandleLeases } from "./candle-leases.js";
-import { TIMEFRAMES, mergeCandles, subtractRanges } from "../model/history-codec.js";
-import { shiftTimeframe } from "../model/intervals/calendar.js";
+import { TIMEFRAMES, mergeCandles } from "../model/history-codec.js";
+import { planHistoryRangeRequests, historyRangeCovered } from "./history-range-revalidation.js";
 import { providerSeriesId } from "../model/market-provider.js";
 import type { MarketProviderRef } from "../model/market-provider.js";
 import { isNativeIntervalId } from "../model/intervals/registry.js";
@@ -52,10 +52,7 @@ import type {
 import type { Cache, CandleOptions, CandleResult, CandleEvent } from "./types.js";
 export interface PublicMarketOptions {
   http?: BybitHttp;
-  stream?: (
-    category: BybitCategory,
-    options: BybitStreamOptions
-  ) => Pick<BybitStream, "setSubscriptions" | "start" | "dispose">;
+  stream?: (category: BybitCategory, options: BybitStreamOptions) => PublicStream;
   okx?: OkxMarketOptions;
   online?: () => boolean;
 }
@@ -67,14 +64,6 @@ interface Events {
   notice(message: string): void;
   reconnect(source: PublicMarketReconnect): void;
 }
-type PublicSeries = { uid: string; ref: MarketProviderRef; timeframe: Timeframe };
-function candleSeries(row: MarketRow, timeframe: Timeframe): PublicSeries {
-  const ref = row.providerRef;
-  if (!ref || !row.uid || providerSeriesId(ref) !== row.uid)
-    throw new Error("Источник криптокотировок недоступен.");
-  (ref.provider === "okx" ? okxNativeInterval : nativeInterval)(timeframe);
-  return { uid: row.uid, ref, timeframe };
-}
 
 export class PublicMarket {
   cachePaused = false;
@@ -84,10 +73,7 @@ export class PublicMarket {
   private readonly lifetime = new AbortController();
   private readonly http: BybitHttp;
   private readonly okx: OkxMarket;
-  private readonly streams = new Map<
-    BybitCategory,
-    Pick<BybitStream, "setSubscriptions" | "start" | "dispose">
-  >();
+  private readonly streams = new Map<BybitCategory, PublicStream>();
   private readonly opened = new Set<BybitCategory>();
   private rows: readonly MarketRow[] = [];
   private readonly candleLeases = new CandleLeases<PublicSeries>(() => this.sync(this.rows));
@@ -367,6 +353,11 @@ export class PublicMarket {
   select(row: MarketRow | null, timeframe: Timeframe): void {
     this.candleLeases.select(row?.providerRef ? candleSeries(row, timeframe) : null);
   }
+  wake(): void {
+    if (this.lifetime.signal.aborted || this.cachePaused) return;
+    for (const stream of this.streams.values()) stream.wake?.();
+    this.okx.wake();
+  }
   retainCandle(row: MarketRow, timeframe: Timeframe): () => void {
     return this.candleLeases.retain(candleSeries(row, timeframe));
   }
@@ -395,14 +386,19 @@ export class PublicMarket {
         cached,
         requests: 0
       };
-    const coverage = await this.cache.loadCoverage(this.owner(), uid, timeframe);
+    const coverage =
+      options.revalidateRange === true
+        ? []
+        : await this.cache.loadCoverage(this.owner(), uid, timeframe);
     signal.throwIfAborted();
-    const closedTo = Math.max(
-      range.from,
-      Math.min(range.to, shiftTimeframe(Date.now(), timeframe, -2))
+    const gaps = planHistoryRangeRequests(
+      range,
+      timeframe,
+      coverage,
+      Date.now(),
+      "public",
+      options.revalidateRange
     );
-    const gaps = subtractRanges(range.from, closedTo, coverage);
-    if (closedTo < range.to) gaps.push({ from: closedTo, to: range.to });
     for (const [index, part] of gaps.entries()) {
       const rows =
         ref.provider === "okx"
@@ -429,7 +425,7 @@ export class PublicMarket {
       source: `${name} · напрямую · последняя сделка`,
       cached,
       requests: gaps.length,
-      requestedRangeCovered: true
+      requestedRangeCovered: historyRangeCovered(range, gaps, coverage)
     };
   }
 

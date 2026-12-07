@@ -77,7 +77,7 @@ function fixture() {
       sockets.push(socket);
       return socket;
     },
-    clock,
+    clock: { now: () => clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout },
     onQuote: (quote) => quotes.push(quote),
     onCandles: (ref, timeframe, bars) => candles.push({ ref, timeframe, bars }),
     onReconnect: () => reconnects++,
@@ -284,14 +284,14 @@ test("OKX bounds failed subscription retries and cancels all callbacks on abort"
   first.open();
   f.clock.tick(10_000);
   assert.match(f.errors[0].message, /acknowledgement/);
-  f.clock.tick(200_000);
+  f.clock.tick(81_000);
   assert.equal(f.sockets.length, 6);
   assert.ok(f.sockets.every((socket) => socket.readyState === 3));
-  assert.equal(f.clock.timers.size, 0);
+  assert.equal(f.clock.timers.size, 1);
   f.stream.setSubscriptions({ tickers: [spot], candles: [] });
   assert.equal(f.sockets.length, 6);
   f.stream.setSubscriptions({ tickers: [swap], candles: [{ ref: swap, timeframe: "1m" }] });
-  assert.equal(f.sockets.length, 8);
+  assert.equal(f.sockets.length, 7);
   abort.abort();
   assert.ok(f.sockets.every((socket) => socket.readyState === 3 && socket.onmessage === null));
   assert.equal(f.clock.timers.size, 0);
@@ -332,14 +332,16 @@ test("OKX partial ACKs and their data do not restart the retry budget", () => {
     f.clock.tick(10_000);
     if (attempt < 5) f.clock.tick(1_000 * 2 ** attempt);
   }
-  f.clock.tick(60_000);
+  f.clock.tick(29_999);
   assert.equal(f.quotes.length, 6);
   assert.equal(f.sockets.length, 6);
-  assert.equal(f.clock.timers.size, 0);
+  assert.equal(f.clock.timers.size, 1);
+  f.clock.tick(1);
+  assert.equal(f.sockets.length, 7);
   f.stream.dispose();
 });
 
-test("Browser online revives exhausted OKX subscriptions and disposal removes its listener", (t) => {
+test("Browser online honors exhausted OKX deadlines and disposal removes its listener", (t) => {
   const network = new EventTarget();
   const oldWindow = globalThis.window;
   globalThis.window = network;
@@ -358,14 +360,19 @@ test("Browser online revives exhausted OKX subscriptions and disposal removes it
     socket.ack(socket.sent[0]);
     socket.close();
   }
-  f.clock.tick(200_000);
+  f.clock.tick(81_000);
   assert.equal(f.sockets.length, 12);
-  assert.equal(f.clock.timers.size, 0);
+  assert.equal(f.clock.timers.size, 2);
   f.stream.setSubscriptions(sameTopics);
   f.stream.start();
   assert.equal(f.sockets.length, 12);
   assert.equal(getEventListeners(network, "online").length, 1);
 
+  network.dispatchEvent(new Event("online"));
+  network.dispatchEvent(new Event("online"));
+  assert.equal(f.sockets.length, 12);
+  // Timers were frozen while wall time advanced; one wake consumes each expired deadline.
+  f.clock.now += 30_000;
   network.dispatchEvent(new Event("online"));
   network.dispatchEvent(new Event("online"));
   assert.equal(f.sockets.length, 14);
