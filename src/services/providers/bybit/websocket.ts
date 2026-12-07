@@ -128,7 +128,8 @@ export class BybitStream {
   private unlisten: (() => void) | undefined;
   private exhausted = false;
   private lastReceivedAt = -Infinity;
-  private lastRecoveryAt = -Infinity;
+  private connectDeadline = 0;
+  private retryDeadline = 0;
   private readonly diagnostics: BybitStreamDiagnostic[] = [];
   private retries = 0;
   private running = false;
@@ -203,6 +204,9 @@ export class BybitStream {
   getDiagnostics(): readonly BybitStreamDiagnostic[] {
     return this.diagnostics.map((entry) => ({ ...entry }));
   }
+  wake(): void {
+    this.recover("visible");
+  }
   private now(): number {
     return this.clock.now?.() ?? Date.now();
   }
@@ -219,27 +223,15 @@ export class BybitStream {
   }
   private recover(reason: BybitRecoveryReason): void {
     if (!this.running || this.disposed || !this.topics.size || !this.recovery.online()) return;
-    if (this.connecting || this.retryTimer !== null || this.socket?.readyState === 0) return;
     const now = this.now();
+    if (this.connecting) return;
+    if (this.retryTimer !== null && now < this.retryDeadline) return;
+    if (this.socket?.readyState === 0 && now < this.connectDeadline) return;
     if (this.socket?.readyState === 1 && now - this.lastReceivedAt < this.heartbeatMs + this.pongMs)
       return;
-    if (this.exhausted || this.socket) {
-      const remaining = 30_000 - (now - this.lastRecoveryAt);
-      if (remaining > 0) {
-        const generation = this.generation;
-        this.retryTimer = this.clock.setTimeout(() => {
-          if (!this.active(generation)) return;
-          this.retryTimer = null;
-          this.recover(reason);
-        }, remaining);
-        return;
-      }
-      this.lastRecoveryAt = now;
-    }
     this.diagnose(reason);
     const generation = this.teardown();
     if (!this.active(generation)) return;
-    if (this.exhausted) this.retries = 0;
     this.exhausted = false;
     this.connect();
   }
@@ -287,6 +279,7 @@ export class BybitStream {
     }
     this.connecting = false;
     this.socket = socket;
+    this.connectDeadline = this.now() + this.connectMs;
     this.connectTimer = this.clock.setTimeout(() => {
       if (this.current(socket))
         this.retry(
@@ -375,18 +368,21 @@ export class BybitStream {
     const generation = this.teardown();
     if (!this.active(generation)) return;
     this.exhausted = this.retries >= this.maxRetries;
-    if (!this.exhausted) {
-      const delay = Math.min(this.retryMs * 2 ** this.retries++, 30_000);
-      // Reserve the retry before owner callbacks can synchronously sync subscriptions.
-      this.retryTimer = this.clock.setTimeout(() => {
-        if (!this.active(generation)) return;
-        this.retryTimer = null;
-        this.connect();
-      }, delay);
-    }
+    const delay = this.exhausted ? 30_000 : Math.min(this.retryMs * 2 ** this.retries++, 30_000);
+    // Reserve the retry before owner callbacks can synchronously sync subscriptions.
+    this.scheduleRetry(generation, delay);
     this.options.onError?.(error);
     if (!this.active(generation)) return;
     this.options.onState?.(this.exhausted ? "exhausted" : "reconnecting");
+  }
+  private scheduleRetry(generation: number, delay: number): void {
+    this.retryDeadline = this.now() + delay;
+    this.retryTimer = this.clock.setTimeout(() => {
+      if (!this.active(generation)) return;
+      this.retryTimer = null;
+      this.exhausted = false;
+      this.connect();
+    }, delay);
   }
   private clearTimer(
     name: "connectTimer" | "heartbeatTimer" | "pongTimer" | "retryTimer" | "errorTimer"

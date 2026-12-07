@@ -3,8 +3,6 @@ import { historyRequestWindow } from "../../model/intervals/calendar.js";
 import { withTheme } from "../../model/theme.js";
 import { retainNativeChartType } from "../../model/native-chart-type.js";
 import type { Candle, ChartSettings, HistoryRange, MarketRow } from "../../model/types.js";
-import type { MarketClient } from "../../services/market-client.js";
-import type { PublicMarketReconnect } from "../../services/market-public.js";
 import { TerminalController } from "./controller.js";
 import { importWritable } from "./controller-transfer-guard.js";
 import { changeMenuIndicator, toggleCombinedMtpVisibility } from "./indicator-menu-actions.js";
@@ -13,6 +11,8 @@ import type { TerminalPreferences, TerminalState } from "./state.js";
 import { readWorkspaceAnnotations } from "./workspace-annotations.js";
 import { startWorkspaceCandleFeed, workspaceHistoryRange } from "./workspace-candle-feed.js";
 import { loadPanelCandles } from "./workspace-panel-candle-queue.js";
+import { registerWorkspaceHistoryTail, workspaceKnownRows } from "./workspace-history-resume.js";
+import type { WorkspaceHistoryRoute } from "./workspace-history-resume.js";
 import {
   loadPanelPreferences,
   panelChartSettings,
@@ -26,32 +26,7 @@ export { loadWorkspaceInstrument, saveWorkspaceInstrument } from "./workspace-pa
 export type WorkspacePanelRow = MarketRow & { uid: string };
 
 const dayMs = 86_400_000;
-function knownRows(
-  current: MarketRow[],
-  latest: MarketRow[],
-  selected?: WorkspacePanelRow
-): MarketRow[] {
-  if (current.length !== latest.length) return latest;
-  const same = current.every((row, index) => {
-    const next = latest[index]!;
-    return selected && row.uid === selected.uid
-      ? row === next
-      : row.uid === next.uid &&
-          row.symbol === next.symbol &&
-          row.ticker === next.ticker &&
-          row.name === next.name &&
-          row.classCode === next.classCode;
-  });
-  return same ? current : latest;
-}
-
-interface PanelRoute {
-  owner: string;
-  row: WorkspacePanelRow;
-  market: MarketClient;
-  timeframe: TerminalPreferences["timeframe"];
-  rangeDays: number;
-}
+type PanelRoute = WorkspaceHistoryRoute;
 
 function sameRoute(previous: PanelRoute | undefined, next: PanelRoute | undefined): boolean {
   return (
@@ -74,18 +49,21 @@ export class WorkspacePanelController extends TerminalController {
   private row: WorkspacePanelRow | undefined;
   private route: PanelRoute | undefined;
   private retireFeed: (() => void) | undefined;
-  private disconnect: (() => void) | undefined;
   private historyFrom: number | undefined;
   private historyAbort: AbortController | undefined;
   private olderBusy = false;
   private annotationRequest: PanelRoute | undefined;
-
   constructor(
     private readonly parent: TerminalController,
     private readonly slot: number,
     private readonly onSelectInstrument: (uid: string) => void
   ) {
     super(slot, parent.panel);
+    const disposeController = this.dispose;
+    this.dispose = (): void => {
+      this.stop();
+      disposeController();
+    };
   }
 
   override sessionKey = () => this.parent.sessionKey();
@@ -128,8 +106,6 @@ export class WorkspacePanelController extends TerminalController {
     if (parent.profileTransition && !state.profileTransition) {
       this.retireFeed?.();
       this.retireFeed = undefined;
-      this.disconnect?.();
-      this.disconnect = undefined;
     }
     const market = this.sessionKey();
     const ready = !!row && marketAvailable(parent);
@@ -200,7 +176,7 @@ export class WorkspacePanelController extends TerminalController {
       importingBackup: !!parent.importingBackup,
       importRecoveryRequired: !!parent.importRecoveryRequired,
       backupBusy: !!parent.backupBusy,
-      rows: knownRows(state.rows, parent.rows, row),
+      rows: workspaceKnownRows(state.rows, parent.rows, row),
       ...(change === "chartType" && { crosshairBar: null }),
       preferences
     };
@@ -229,18 +205,6 @@ export class WorkspacePanelController extends TerminalController {
     )
       this.update(patch);
     if ((!reset && this.retireFeed) || !route || !importWritable(parent)) return;
-    const reconnect = (event: Event) => {
-      const reference = route.row.providerRef;
-      const detail = (event as CustomEvent<PublicMarketReconnect>).detail;
-      if (
-        !reference ||
-        (detail?.provider === reference.provider && detail.category === reference.category)
-      )
-        void this.loadHistory(true);
-    };
-    const name = route.row.providerRef ? "market-reconnect" : "bank-reconnect";
-    route.market.addEventListener(name, reconnect);
-    this.disconnect = () => route.market.removeEventListener(name, reconnect);
     void this.loadHistory();
   }
   private current(route: PanelRoute): boolean {
@@ -393,7 +357,8 @@ export class WorkspacePanelController extends TerminalController {
     const range = workspaceHistoryRange(now, route.timeframe, route.rangeDays);
     const abort = new AbortController();
     this.historyAbort = abort;
-    const active = () => !abort.signal.aborted && this.current(route);
+    const active = () =>
+      this.historyAbort === abort && !abort.signal.aborted && this.current(route);
     this.update({
       loading: true,
       workspaceHistoryComplete: false,
@@ -401,6 +366,7 @@ export class WorkspacePanelController extends TerminalController {
     });
     return new Promise<void>((resolve) => {
       const apply = (candles: Candle[]) => this.update({ candles });
+      const tail = registerWorkspaceHistoryTail(route, active, () => this.getSnapshot(), apply);
       const stop = startWorkspaceCandleFeed(
         {
           watchCandles: route.market.watchCandles.bind(route.market),
@@ -414,8 +380,9 @@ export class WorkspacePanelController extends TerminalController {
           initial: this.getSnapshot().candles,
           active,
           replace: apply,
+          beforeLive: (bar) => tail.beforeLive(bar),
           update: (bar) => apply(updateCandleList([...this.getSnapshot().candles], bar)),
-          settle: (outcome, hasData) => {
+          settle: (outcome, hasData, result) => {
             if (outcome !== "error")
               this.historyFrom = Math.min(this.historyFrom ?? range.from, range.from);
             this.update({
@@ -426,6 +393,7 @@ export class WorkspacePanelController extends TerminalController {
                   ? "Не удалось загрузить историю."
                   : "История недоступна"
             });
+            tail.historySettled(range, result?.requestedRangeCovered === true);
             resolve();
             if (outcome !== "error") void this.expandHistory(route, abort, true);
           }
@@ -433,6 +401,7 @@ export class WorkspacePanelController extends TerminalController {
       );
       this.retireFeed = () => {
         abort.abort();
+        tail.dispose();
         stop();
         resolve();
       };
@@ -509,7 +478,5 @@ export class WorkspacePanelController extends TerminalController {
     this.historyAbort = undefined;
     this.olderBusy = false;
     this.annotationRequest = undefined;
-    this.disconnect?.();
-    this.disconnect = undefined;
   }
 }

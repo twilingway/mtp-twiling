@@ -468,7 +468,8 @@ test("switching SIBN between daily and hourly candles clears only the selected p
   }
 });
 
-test("third panel rejects late history and live updates after rapid 5m to 15m to 1h switches", async () => {
+test("third panel rejects late history and live updates after rapid 5m to 15m to 1h switches", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
   const f = fixtures();
   f.state.preferences.timeframe = "5m";
   const panel = f.create(3);
@@ -520,13 +521,27 @@ test("third panel rejects late history and live updates after rapid 5m to 15m to
     assert.equal(panel.getSnapshot().preferences.timeframe, "1h");
     assert.deepEqual(panel.getSnapshot().candles, [current, live]);
 
-    f.market.dispatchEvent(new Event("bank-reconnect"));
+    const camera = { barSpace: 8, rightOffsetBars: -20 };
+    panel.chart = { camera };
+    const revision = panel.getSnapshot().chartRevision;
+    const cursor = panel.historyFrom;
+    const leases = f.watches.length;
+    const { resumeHistoryTailTargets } = f.load("screens/terminal/history-tail-reconciler.js");
+    // TerminalSession owns bank-reconnect wiring; this isolated fixture invokes its shared bridge.
+    resumeHistoryTailTargets(f.market, "bank");
+    t.mock.timers.tick(60);
     await immediate();
     assert.equal(f.requests[3].timeframe, "1h");
+    assert.equal(f.requests[3].options.revalidateRange, true);
     assert.deepEqual(panel.getSnapshot().candles, [current, live]);
-    f.requests[3].resolve({ candles: [current, live] });
+    f.requests[3].resolve({ candles: [current, live], requestedRangeCovered: true });
     await immediate();
     assert.deepEqual(panel.getSnapshot().candles, [current, live]);
+    assert.equal(panel.chart.camera, camera);
+    assert.equal(panel.getSnapshot().chartRevision, revision);
+    assert.equal(panel.historyFrom, cursor);
+    assert.equal(f.watches.length, leases);
+    assert.equal(f.watches[2].released, false);
   } finally {
     panel.stop();
   }

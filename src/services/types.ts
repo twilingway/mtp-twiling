@@ -312,6 +312,8 @@ export interface CandleProgress {
 }
 export interface CandleOptions {
   uid?: string;
+  /** Confirm the entire bounded range through REST, bypassing cached coverage/recent shortcuts. */
+  revalidateRange?: true;
   signal?: AbortSignal;
   onProgress?: (progress: CandleProgress) => void;
 }
@@ -323,7 +325,7 @@ export interface CandleResult {
   source: string;
   cached: boolean;
   requests: number;
-  /** The provider or its coverage cache completed the requested historical range. */
+  /** Online range proof; forced revalidation requires fresh REST instead of stored provider coverage. */
   requestedRangeCovered?: boolean;
 }
 export interface CandleEvent {

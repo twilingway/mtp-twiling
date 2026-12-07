@@ -22,6 +22,7 @@ export interface SessionBridge extends TerminalBridge {
   loadHistory: (refresh?: boolean) => Promise<void>;
   isClearingHistory: () => boolean;
   mutateCandles: (candles: Candle[]) => void;
+  beforeLiveCandle?: (bar: Candle) => void;
   flush: () => Promise<void>;
   settleTransfers?: () => Promise<void>;
   captureCameraViews?: () => Promise<void>;

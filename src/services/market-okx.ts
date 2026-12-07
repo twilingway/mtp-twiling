@@ -8,7 +8,8 @@ import { OkxStream } from "./providers/okx/stream.js";
 import type { OkxInstrument } from "./providers/okx/types.js";
 
 type StreamOptions = NonNullable<ConstructorParameters<typeof OkxStream>[0]>;
-type Stream = Pick<OkxStream, "setSubscriptions" | "start" | "dispose">;
+type Stream = Pick<OkxStream, "setSubscriptions" | "start" | "dispose"> &
+  Partial<Pick<OkxStream, "wake">>;
 
 export const PUBLIC_CATALOG_MAX_AGE_MS = 60_000;
 
@@ -95,6 +96,10 @@ export class OkxMarket {
 
   spotTrades(ref: OkxProviderRef, range: HistoryRange, signal: AbortSignal) {
     return loadOkxSpotTradeHistory(this.http, ref, range, signal);
+  }
+
+  wake(): void {
+    if (!this.signal.aborted) this.stream?.wake?.();
   }
 
   close(): void {

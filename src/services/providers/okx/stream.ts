@@ -19,6 +19,7 @@ export interface OkxStreamOptions {
   onError?(error: Error): void;
   socket?: (url: string) => OkxSocket;
   clock?: {
+    now?: () => number;
     setTimeout(callback: () => void, milliseconds: number): Timer;
     clearTimeout(timer: Timer): void;
   };
@@ -48,6 +49,7 @@ class OkxChannel {
   private readonly factory: NonNullable<OkxStreamOptions["socket"]>;
   private readonly clock: NonNullable<OkxStreamOptions["clock"]>;
   private readonly timers: Partial<Record<TimerName, Timer>> = {};
+  private readonly deadlines: Partial<Record<TimerName, number>> = {};
   private readonly marketFrames = new OkxMarketFrames();
   private desired = new Map<string, OkxTopic>();
   private readonly active = new Map<string, OkxTopic>();
@@ -58,6 +60,8 @@ class OkxChannel {
   private running = false;
   private opened = false;
   private ready = false;
+  private generation = 0;
+  private lastReceivedAt = -Infinity;
 
   constructor(
     private readonly kind: "public" | "business",
@@ -87,9 +91,28 @@ class OkxChannel {
   }
 
   wake(): void {
-    if (this.retries <= channelLimits.retries) return;
-    this.retries = 0;
+    if (!this.running || !this.desired.size) return;
+    const now = this.now();
+    if (this.timers.retry !== undefined && now < this.deadlines.retry!) return;
+    const socket = this.socket;
+    if (socket) {
+      if (socket.readyState === 0 && now < this.deadlines.connect!) return;
+      const expiredOperation = (["ack", "pong"] as const).some(
+        (name) => this.deadlines[name] !== undefined && now >= this.deadlines[name]
+      );
+      if (
+        (socket.readyState === 1 || socket.readyState === 2) &&
+        !expiredOperation &&
+        now - this.lastReceivedAt < channelLimits.heartbeat + channelLimits.pong
+      )
+        return;
+    }
+    this.closeSocket();
     this.pump();
+  }
+
+  private now(): number {
+    return typeof this.clock.now === "function" ? this.clock.now() : Date.now();
   }
 
   dispose(): void {
@@ -103,7 +126,7 @@ class OkxChannel {
     if (!this.running || !this.desired.size) return;
     const socket = this.socket;
     if (!socket) {
-      if (this.timers.retry === undefined && this.retries <= channelLimits.retries) this.connect();
+      if (this.timers.retry === undefined) this.connect();
       return;
     }
     if (socket.readyState !== 1 || this.pending) return;
@@ -150,6 +173,7 @@ class OkxChannel {
     socket.onopen = () => {
       if (this.socket !== socket) return;
       this.clear("connect");
+      this.lastReceivedAt = this.now();
       this.heartbeat(socket);
       this.pump();
     };
@@ -168,6 +192,7 @@ class OkxChannel {
         this.fail(error instanceof Error ? error : new Error("Invalid OKX WebSocket message"));
         return;
       }
+      this.lastReceivedAt = this.now();
       if (frame.kind === "pong") this.clear("pong");
       if (this.timers.pong === undefined) this.heartbeat(socket);
       if (frame.kind === "ack") this.acknowledge(frame);
@@ -233,16 +258,23 @@ class OkxChannel {
     this.closeSocket();
     if (this.running && this.desired.size) {
       this.retries++;
-      if (this.retries <= channelLimits.retries)
-        this.timeout("retry", () => this.pump(), 1_000 * 2 ** (this.retries - 1));
+      this.timeout(
+        "retry",
+        () => this.pump(),
+        this.retries <= channelLimits.retries ? 1_000 * 2 ** (this.retries - 1) : 30_000
+      );
       this.options.onError?.(error);
     }
   }
 
   private timeout(name: TimerName, callback: () => void, milliseconds: number): void {
     this.clear(name);
+    const generation = this.generation;
+    this.deadlines[name] = this.now() + milliseconds;
     this.timers[name] = this.clock.setTimeout(() => {
+      if (generation !== this.generation) return;
       delete this.timers[name];
+      delete this.deadlines[name];
       callback();
     }, milliseconds);
   }
@@ -251,9 +283,11 @@ class OkxChannel {
     const timer = this.timers[name];
     if (timer !== undefined) this.clock.clearTimeout(timer);
     delete this.timers[name];
+    delete this.deadlines[name];
   }
 
   private closeSocket(): void {
+    this.generation++;
     for (const name of ["connect", "ack", "heartbeat", "pong", "retry"] as const) this.clear(name);
     this.active.clear();
     this.pending = undefined;
@@ -262,7 +296,11 @@ class OkxChannel {
     this.socket = undefined;
     if (!socket) return;
     socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
-    if (socket.readyState < 2) socket.close();
+    try {
+      if (socket.readyState < 2) socket.close();
+    } catch {
+      /* The retired socket no longer owns callbacks or timers. */
+    }
   }
 }
 
@@ -325,6 +363,11 @@ export class OkxStream {
     this.network?.addEventListener("online", this.online);
     this.tickers.start();
     if (!this.disposed) this.candles.start();
+  }
+
+  wake(): void {
+    if (!this.started || this.disposed) return;
+    this.online();
   }
 
   dispose(): void {

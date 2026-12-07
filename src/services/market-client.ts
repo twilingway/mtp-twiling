@@ -131,6 +131,11 @@ export class MarketClient extends EventTarget {
   get closed(): boolean {
     return this.closedValue;
   }
+  wakeTransports(): void {
+    if (this.closed || this.cachePaused) return;
+    this.bank?.wake();
+    this.publicMarket.wake();
+  }
   get cachePaused(): boolean {
     return this.paused;
   }

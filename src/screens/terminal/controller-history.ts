@@ -20,8 +20,12 @@ import type { MarketClient } from "../../services/market-client.js";
 import { errorText, isAbort, viewKey } from "./controller-bridge.js";
 import type { HistoryBridge } from "./controller-bridge.js";
 import { readWorkspaceAnnotations } from "./workspace-annotations.js";
+import { registerPrimaryHistoryTail } from "./history-tail-primary.js";
+import { invalidateHistoryTailTargets } from "./history-tail-reconciler.js";
+import type { HistoryTailRegistration } from "./history-tail-reconciler.js";
 
 export class TerminalHistory {
+  private tail: HistoryTailRegistration | undefined;
   private abort: AbortController | null = null;
   private requestId = 0;
   private cursor: number | null = null;
@@ -41,6 +45,8 @@ export class TerminalHistory {
     return (this.clearingOwners.get(this.bridge.getState().owner) ?? 0) > 0;
   }
   reset(): void {
+    this.tail?.dispose();
+    this.tail = undefined;
     this.abort?.abort();
     this.abort = null;
     this.requestId++;
@@ -50,6 +56,17 @@ export class TerminalHistory {
     this.cursor = null;
     this.startReached = false;
     this.olderBusy = false;
+  }
+  private registerTail(): void {
+    const id = this.requestId;
+    this.tail ??= registerPrimaryHistoryTail(
+      this.bridge,
+      () => id === this.requestId && !this.clearing
+    );
+  }
+  beforeLive(bar: Candle): void {
+    this.registerTail();
+    this.tail?.beforeLive(bar);
   }
   private current(id: number, client: MarketClient, owner: string): boolean {
     const state = this.bridge.getState(),
@@ -138,6 +155,7 @@ export class TerminalHistory {
     };
     const abort = new AbortController();
     this.abort = abort;
+    this.registerTail();
     const current = () => this.current(id, client, owner) && !abort.signal.aborted,
       key = viewKey(p),
       chart = this.bridge.getChart(),
@@ -151,6 +169,8 @@ export class TerminalHistory {
           : null;
     let available: Candle[] = refresh ? [...state.candles] : [],
       restoring = true;
+    let tailRange = { from: until, to: until },
+      tailCovered = false;
     this.bridge.update({
       loading: true,
       historyViewReady: false,
@@ -176,6 +196,7 @@ export class TerminalHistory {
       });
       restoring = plan.mode !== "none";
       let from = plan.from;
+      tailRange = { from, to: until };
       const { drawings, images } = await readWorkspaceAnnotations(owner, p.symbol);
       if (!current()) return;
       this.bridge.update({
@@ -206,6 +227,7 @@ export class TerminalHistory {
         }
       );
       if (!current()) return;
+      tailCovered = result.requestedRangeCovered === true;
       available = mergeCandles(available, result.candles);
       const provider =
           row.providerRef?.provider === "okx" ? "OKX" : row.providerRef ? "Bybit" : "Т‑Банк",
@@ -317,6 +339,7 @@ export class TerminalHistory {
     } finally {
       if (this.current(id, client, owner)) {
         this.bridge.update({ loading: false });
+        this.tail?.historySettled(tailRange, tailCovered);
         if (this.bridge.getState().historyViewReady) this.scheduleOlder(true);
       }
     }
@@ -406,6 +429,7 @@ export class TerminalHistory {
   async clear(uid: string | null, timeframe: Timeframe | null): Promise<void> {
     const owner = this.bridge.getState().owner,
       client = this.bridge.getClient();
+    if (client) invalidateHistoryTailTargets(client, { owner, uid, timeframe });
     this.clearingOwners.set(owner, (this.clearingOwners.get(owner) ?? 0) + 1);
     this.reset();
     const id = this.requestId;
@@ -428,6 +452,7 @@ export class TerminalHistory {
       ) {
         this.abort = new AbortController();
         this.bridge.update({ loading: false });
+        this.registerTail();
       }
     }
   }

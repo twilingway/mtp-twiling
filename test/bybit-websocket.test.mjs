@@ -165,7 +165,7 @@ test("offline start waits for online without polling and dispose removes recover
   assert.deepEqual(s.stream.getDiagnostics(), []);
 });
 
-test("exhausted stream recovers on online but repeated browser signals cannot bypass its budget", () => {
+test("exhausted stream keeps one slow retry and browser signals cannot bypass its deadline", () => {
   const recovery = new Recovery(),
     s = scenario("linear", { recovery });
   s.stream.start();
@@ -177,18 +177,18 @@ test("exhausted stream recovers on online but repeated browser signals cannot by
   assert.equal(s.sockets.length, 3);
   recovery.wake();
   recovery.wake("visible");
-  assert.equal(s.sockets.length, 4);
-  s.clock.tick(100);
-  assert.equal(s.states.at(-1), "exhausted");
-  recovery.wake();
-  assert.equal(s.sockets.length, 6);
+  assert.equal(s.sockets.length, 3);
   assert.equal(s.clock.timers.size, 1);
-  s.clock.tick(29_900);
-  assert.equal(s.sockets.length, 7);
-  s.sockets[6].open();
-  s.sockets[6].message(ticker("snapshot", { lastPrice: "105" }));
+  s.clock.tick(29_920);
+  assert.equal(s.sockets.length, 3);
   recovery.wake();
-  assert.equal(s.sockets.length, 7);
+  assert.equal(s.sockets.length, 3);
+  s.clock.tick(1);
+  assert.equal(s.sockets.length, 4);
+  s.sockets[3].open();
+  s.sockets[3].message(ticker("snapshot", { lastPrice: "105" }));
+  recovery.wake();
+  assert.equal(s.sockets.length, 4);
   s.stream.dispose();
 });
 
@@ -400,6 +400,9 @@ test("default browser recovery observes visible/online/pageshow and unregisters 
     doc.dispatchEvent(new Event("visibilitychange"));
     win.dispatchEvent(new Event("online"));
     win.dispatchEvent(new Event("pageshow"));
+    assert.equal(s.sockets.length, 3);
+    assert.equal(s.clock.timers.size, 1);
+    s.clock.tick(29_921);
     assert.equal(s.sockets.length, 4);
     assert.equal(win.listeners.size, 2);
     assert.equal(doc.listeners.size, 1);
@@ -543,7 +546,7 @@ test("reconnect resubscribes, rejects old callbacks and resets delta state", () 
   assert.equal(s.clock.timers.size, 0);
 });
 
-test("heartbeat requires pong and bounded reconnect stops after consecutive failed connections", () => {
+test("heartbeat requires pong and consecutive failures leave one bounded slow retry", () => {
   const s = scenario();
   s.stream.start();
   const socket = s.sockets[0];
@@ -559,8 +562,9 @@ test("heartbeat requires pong and bounded reconnect stops after consecutive fail
   s.clock.tick(100);
   assert.equal(s.states.at(-1), "exhausted");
   assert.equal(s.sockets.length, 3);
-  assert.equal(s.clock.timers.size, 0);
+  assert.equal(s.clock.timers.size, 1);
   s.stream.dispose();
+  assert.equal(s.clock.timers.size, 0);
 });
 
 test("abort/dispose cancels pending reconnect and empty subscriptions release only this stream", () => {

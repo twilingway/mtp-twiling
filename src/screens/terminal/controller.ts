@@ -126,6 +126,7 @@ export class TerminalController {
       resetHistory: () => this.history.reset(),
       loadHistory: (refresh?: boolean) => this.history.load(refresh),
       isClearingHistory: () => this.history.clearing,
+      beforeLiveCandle: (bar: Candle) => this.history.beforeLive(bar),
       mutateCandles: (candles: Candle[]) => {
         this.state = { ...this.state, candles };
       },
