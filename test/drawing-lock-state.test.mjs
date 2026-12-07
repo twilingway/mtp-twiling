@@ -11,6 +11,35 @@ const drawing = (id) => ({
   ]
 });
 
+test("fresh lock defaults keep shared modes and older lock metadata unchanged", () => {
+  const { initialDrawingLock, withInitialDrawingLock, drawingObjectLocked } =
+    sourceModules()("model/drawing-lock.js");
+  for (const drawingsLocked of [false, true]) {
+    const settings = { drawingTools: { drawingsLocked, indicatorsLocked: true } };
+    const before = structuredClone(settings),
+      old = drawing("old");
+    const fresh = { ...drawing("fresh"), ...initialDrawingLock(settings) };
+    assert.equal(drawingObjectLocked(fresh, settings), false);
+    assert.equal(drawingObjectLocked(old, settings), drawingsLocked);
+    assert.deepEqual(settings, before);
+    assert.equal(Object.hasOwn(old, "globalLockExempt"), false);
+    for (const metadata of [
+      { lock: true },
+      { lock: false },
+      { globalLockExempt: true },
+      { globalLockExempt: false }
+    ]) {
+      const explicit = { ...drawing("explicit"), ...metadata };
+      assert.equal(withInitialDrawingLock(explicit, settings), explicit);
+    }
+    const missing = drawing("missing");
+    assert.deepEqual(withInitialDrawingLock(missing, settings), {
+      ...missing,
+      ...initialDrawingLock(settings)
+    });
+  }
+});
+
 test("individual unlock persists and one undo/redo preserves the other globally locked objects", async () => {
   const writes = [];
   const load = sourceModules({

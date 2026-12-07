@@ -19,6 +19,7 @@ import {
   writeWorkspaceAnnotations
 } from "./workspace-annotations.js";
 import { localDrawingChart, resolveDrawingSpace } from "./drawing-space.js";
+import { initialDrawingLock } from "../../model/drawing-lock.js";
 
 interface EditingBridge {
   getState(): TerminalState;
@@ -188,6 +189,7 @@ export class TerminalEditing {
       ...state.images,
       {
         id: crypto.randomUUID(),
+        ...initialDrawingLock(state.preferences.chartSettings),
         owner: state.owner,
         symbol: state.preferences.symbol,
         name: file.name,

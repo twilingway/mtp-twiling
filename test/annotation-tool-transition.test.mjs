@@ -106,9 +106,15 @@ function fixture(persist = async () => {}, saveView = async () => {}) {
         : [{ timestamp: 1700000000000, value: 42 }],
       settings
     };
+    const expected = {
+      ...drawing,
+      lock: false,
+      globalLockExempt: !!state.preferences.chartSettings.drawingTools?.drawingsLocked
+    };
     const token = controller.drawingCreation.begin(drawing);
     assert.ok(token);
-    return { token, drawing };
+    assert.deepEqual(state.drawingCreationDraft.drawing, expected);
+    return { token, drawing: expected };
   };
   return { controller, begin, update, state: () => state, writes, notices, options, listeners };
 }
