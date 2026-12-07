@@ -18,6 +18,7 @@ import { annotationDefaults, isAnnotationTool } from "../../model/drawing-annota
 import { validCreationDraft } from "./drawing-creation-draft.js";
 import { annotationNeedsCreationEditor } from "./drawings/annotation-edit-policy.js";
 import { stripDrawingPattern } from "../../model/drawing-study-template.js";
+import { initialDrawingLock } from "../../model/drawing-lock.js";
 import type { DrawingSpace } from "../../charts/adapter.js";
 import { drawingToolSupportsBinding } from "../../model/drawing-binding-policy.js";
 import { currentDrawingSpace, drawingSpaceAt, localDrawingChart } from "./drawing-space.js";
@@ -131,6 +132,7 @@ export function createDrawingInput(
       id: crypto.randomUUID(),
       name: tool,
       ...template,
+      ...initialDrawingLock(current.preferences.chartSettings),
       ...(locked?.binding ? { binding: locked.binding } : {}),
       ...(template?.settings && { settings: stripDrawingPattern(template.settings) }),
       points: editDrawingAnchors(
@@ -154,6 +156,7 @@ export function createDrawingInput(
     controller.setPreview({
       id: "preview",
       name: tool,
+      ...initialDrawingLock(controller.getSnapshot().preferences.chartSettings),
       ...(locked?.binding ? { binding: locked.binding } : {}),
       points: editDrawingAnchors(tool, anchors, anchors, 2, projection()),
       settings: settingsFor(tool, pixel)

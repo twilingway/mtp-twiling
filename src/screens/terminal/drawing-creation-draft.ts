@@ -2,6 +2,7 @@ import type { Drawing } from "../../model/types.js";
 import { isDrawing } from "../../model/backup-format.js";
 import { selectedMarketRow } from "../../model/selected-instrument.js";
 import { importWritable } from "./controller-transfer-guard.js";
+import { withInitialDrawingLock } from "../../model/drawing-lock.js";
 import { validSettingsDrawing } from "./drawings/drawing-settings-model.js";
 import type { TerminalState } from "./state.js";
 
@@ -58,16 +59,17 @@ export class TerminalDrawingCreation {
   begin = (drawing: Drawing): string | null => {
     const state = this.bridge.getState();
     if (!this.bridge.isAlive() || !importWritable(state) || !isDrawing(drawing)) return null;
+    const candidate = withInitialDrawingLock(drawing, state.preferences.chartSettings);
     const token = crypto.randomUUID();
     this.bridge.update({
       dialog: drawing.name === "table" ? "drawing-settings" : "annotation-editor",
       contextMenu: null,
       selectedObject: null,
-      preview: structuredClone(drawing),
+      preview: structuredClone(candidate),
       drawingCreationDraft: {
         token,
         scope: scope(state),
-        drawing: structuredClone(drawing)
+        drawing: structuredClone(candidate)
       }
     });
     return token;

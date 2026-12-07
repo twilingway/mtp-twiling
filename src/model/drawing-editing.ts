@@ -175,6 +175,7 @@ const drawingKeys = new Set([
   "title",
   "visible",
   "lock",
+  "globalLockExempt",
   "layer",
   "visibility",
   "binding"

@@ -204,7 +204,7 @@ test("global locking without a selection keeps the individual action unavailable
   assert.equal(f.state().preferences.chartSettings.drawingTools.drawingsLocked, true);
 });
 
-test("new objects inherit global locking and off/on clears only individual exemptions", async () => {
+test("legacy records without creation metadata retain global locking and off/on clears only individual exemptions", async () => {
   const f = fixture();
   const settings = { drawingTools: { drawingsLocked: true, indicatorsLocked: true } };
   f.update({ preferences: { ...f.state().preferences, chartSettings: settings } });
