@@ -9,5 +9,8 @@
     "**/.claude/worktrees": true,
     "**/.worktrees": true
   },
-  "git.repositoryScanIgnoredFolders": ["node_modules", ".claude/worktrees", ".worktrees"]
+  "git.repositoryScanIgnoredFolders": ["node_modules", ".claude/worktrees", ".worktrees"],
+  "html-css-class-completion.excludeGlobPattern": "**/{node_modules,bower_components,vendor,coverage,dist,artifacts,.browser-artifacts,.worktrees,.claude,.agents,.git}/**",
+  "autoimport.filesToScan": "src/**/*.{ts,tsx}",
+  "python.terminal.useEnvFile": true
 }
