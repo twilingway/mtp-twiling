@@ -1,7 +1,7 @@
 import type { IChartApi, ISeriesPrimitive, Logical, Time } from "lightweight-charts";
 import { calendarAxisDisplay } from "../i18n/calendar-axis.js";
 import { hasCalendarAxis } from "../model/intervals/axis-ticks.js";
-import { CalendarAxisTicksCache } from "../model/intervals/axis-ticks-cache.js";
+import { UniformAxisTicksCache } from "../model/intervals/uniform-axis-ticks.js";
 import { chartPalette } from "../model/theme.js";
 import type { Candle } from "../model/types.js";
 import type { ChartOptions } from "./adapter.js";
@@ -17,7 +17,7 @@ export function lightweightCalendar(
   const { timeframe, settings } = options;
   const display = calendarAxisDisplay(timeframe, options);
   const palette = chartPalette(settings);
-  const cache = new CalendarAxisTicksCache();
+  const cache = new UniformAxisTicksCache();
   let requestPaint = () => {};
   const axisRaster = new CalendarPanRaster(undefined, () => requestPaint());
   const gridRaster = new CalendarPanRaster(undefined, () => requestPaint());
@@ -40,14 +40,17 @@ export function lightweightCalendar(
       width,
       coordinate,
       spacing,
+      fontSize: settings.scaleFontSize ?? 11,
       display,
       revision
     };
+    const ticks = cache.get(current, timeframe, geometry);
     return {
       data: current,
       ...geometry,
       origin: coordinate(0),
-      ticks: cache.get(current, timeframe, geometry)
+      ticks,
+      gridKey: cache.geometryKey
     };
   };
   const timeAxisPaneViews: NonNullable<ISeriesPrimitive<Time>["timeAxisPaneViews"]> = () =>
@@ -84,7 +87,7 @@ export function lightweightCalendar(
                         height: paint.height,
                         ratio: x,
                         verticalRatio: y,
-                        key: `${revision}:${paint.color}:${paint.fontSize}`
+                        key: `${revision}:${current.gridKey}:${paint.color}:${paint.fontSize}`
                       },
                       (target, padding) =>
                         paintCalendarAxis(target, current.data, timeframe, {
@@ -131,7 +134,7 @@ export function lightweightCalendar(
               ...current,
               height: 1 / pixelRatio,
               ratio: pixelRatio,
-              key: `${revision}:${paint.color}`
+              key: `${revision}:${current.gridKey}:${paint.color}`
             },
             (target, padding) =>
               paintCalendarGrid(target, current.data, timeframe, {
@@ -155,7 +158,7 @@ export function lightweightCalendar(
     dispose() {
       disposed = true;
       requestPaint = () => {};
-      cache.clear();
+      cache.dispose();
       axisRaster.clear();
       gridRaster.clear();
     }

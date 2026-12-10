@@ -290,26 +290,21 @@ test("KLine uses unclipped native visible indices and never moves the camera or 
   });
   assert.ok(
     result.some((tick) => tick.value === at("2026-01-31")),
-    "the first real bar retains its global year-priority label"
+    "the first real bar retains the shared logical lattice origin"
   );
   assert.ok(
     !result.some((tick) => tick.value === at("2026-02-01")),
-    "a month six pixels from that reserved label is suppressed consistently"
+    "a month boundary six pixels away must not insert a narrow extra cell"
   );
-  assert.ok(result.some((tick) => tick.value === at("2026-03-01")));
-  assert.ok(result.some((tick) => tick.value === at("2026-07-01")));
-  assert.deepEqual(
-    values(result.filter((tick) => tick.coord >= 0 && tick.coord <= 1200)),
-    values(
-      calendarAxisTicks(data, "1d", {
-        from: 0,
-        to: projectedCalendarDomain(data, DAY).lastIndex,
-        width: (projectedCalendarDomain(data, DAY).lastIndex + 1) * 6,
-        coordinate: (index) => index * 6,
-        display: display("1d")
-      }).filter((tick) => tick.coord + 40 >= 0 && tick.coord + 40 <= 1200)
-    )
-  );
+  assert.ok(result.some((tick) => new Date(tick.value).getUTCMonth() === 6));
+  const domain = projectedCalendarDomain(data, DAY);
+  for (let index = 0; index < result.length; index++) {
+    const logical = (result[index].value - data[0].timestamp) / DAY;
+    assert.equal(logical % 15, 0);
+    assert.equal(result[index].coord, 40 + logical * 6);
+    assert.ok(result[index].value <= domain.end);
+    if (index) assert.equal(result[index].coord - result[index - 1].coord, 90);
+  }
   dispose();
   assert.equal(template.createTicks({ bounding: { width: 1200 }, defaultTicks: [] }).length, 0);
 });
