@@ -136,6 +136,132 @@ function assertQuality(frame, actual, tolerance = 0.25) {
   }
 }
 
+function retainedContext() {
+  const ctx = context(),
+    stack = [];
+  let dx = 0,
+    dy = 0;
+  ctx.save = () => stack.push([dx, dy]);
+  ctx.restore = () => {
+    [dx, dy] = stack.pop();
+  };
+  ctx.translate = (x, y) => {
+    dx += x;
+    dy += y;
+  };
+  const stroke = ctx.stroke;
+  ctx.stroke = function (path) {
+    if (!path) return stroke.call(this);
+    this.paths.push({
+      period: this.paths.length,
+      points: path.points.map(([command, x, y]) => [command, x + dx, y + dy]),
+      color: this.strokeStyle,
+      width: this.lineWidth,
+      opacity: this.globalAlpha
+    });
+  };
+  return ctx;
+}
+class TestPath2D {
+  points = [];
+  moveTo(x, y) {
+    this.points.push(["move", x, y]);
+  }
+  lineTo(x, y) {
+    this.points.push(["line", x, y]);
+  }
+}
+
+test("retained Path2D windows match imperative vertices, gaps, endpoints, styles and translation", () => {
+  const original = globalThis.Path2D;
+  try {
+    for (const ratio of [1, 2.75]) {
+      const fallback = fixture({ ratio }),
+        retained = fixture({ ratio });
+      const ctx = retainedContext();
+      retained.frame.scope.context = ctx;
+      for (const item of [fallback, retained]) {
+        const sma = item.frame.model.sma.bind(item.frame.model);
+        item.frame.model.sma = (index, period) => (index === 1321 ? null : sma(index, period));
+      }
+      const from = fallback.frame.from,
+        span = fallback.frame.to - from;
+      for (const delta of [0, 5, -5, 5, -5, 650, 0, 650, 0, 0.1, 0.2, 0.1]) {
+        for (const item of [fallback, retained]) {
+          item.frame.from = from + delta;
+          item.frame.to = from + delta + span;
+          item.frame.scope.context.paths = [];
+        }
+        globalThis.Path2D = undefined;
+        assert.equal(fallback.preview.draw(fallback.frame), true);
+        globalThis.Path2D = TestPath2D;
+        assert.equal(retained.preview.draw(retained.frame), true);
+        assert.deepEqual(ctx.paths, fallback.ctx.paths);
+      }
+      assert.ok(retained.preview.status().pathHits >= 4);
+      assert.equal(fallback.preview.status().pathPreparations, 0);
+    }
+  } finally {
+    globalThis.Path2D = original;
+  }
+});
+
+test("Path2D cache retains exactly two native windows per geometry and no cold-strip full fan", () => {
+  const original = globalThis.Path2D;
+  try {
+    globalThis.Path2D = TestPath2D;
+    const { frame, preview, reads } = fixture();
+    frame.scope.context = retainedContext();
+    const from = frame.from,
+      span = frame.to - from;
+    const draw = (delta, clips) => {
+      frame.from = from + delta;
+      frame.to = frame.from + span;
+      assert.equal(
+        preview.draw(frame, () => true, clips),
+        true
+      );
+    };
+    draw(0);
+    draw(5);
+    draw(0);
+    draw(5);
+    assert.equal(preview.status().pathPreparations, 2);
+    assert.equal(preview.status().pathHits, 2);
+    const before = reads.sma;
+    draw(-5);
+    draw(5);
+    draw(0);
+    assert.equal(
+      preview.status().pathPreparations,
+      4,
+      "third native window evicts the least recently used path window"
+    );
+    assert.equal(reads.sma, before, "Path2D preparation never recomputes MA values");
+    draw(650);
+    draw(0);
+    draw(650);
+    draw(0);
+    assert.equal(preview.status().preparations, 2);
+    assert.equal(preview.status().pathPreparations, 5);
+    assert.equal(preview.status().pathHits, 6);
+    const preparations = preview.status().pathPreparations;
+    draw(3, [{ x: 0, y: 0, width: 1, height: 400 }]);
+    assert.equal(
+      preview.status().pathPreparations,
+      preparations,
+      "new narrow-strip view uses the existing pruned imperative painter"
+    );
+    draw(650, [{ x: 0, y: 0, width: 1, height: 400 }]);
+    assert.equal(preview.status().pathHits, 7, "existing full path can reuse the outer clip");
+    preview.cancel();
+    draw(0);
+    assert.equal(preview.status().pathPreparations, preparations + 1);
+  } finally {
+    globalThis.Path2D = original;
+  }
+});
+
 test("151 native MA paths preserve their shape during fast reversals at DPR 1 and 2.75", () => {
   for (const ratio of [1, 2.75]) {
     const { frame, ctx, preview, reads } = fixture({ ratio });

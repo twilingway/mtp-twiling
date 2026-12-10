@@ -9,14 +9,14 @@ interface Point {
   x: number;
   y: number;
 }
-interface Line {
+export interface MtpEmergencyLine {
   style: MtpPaintStyle;
   first: number;
   values: Float64Array;
   points: Point[];
 }
 export interface MtpEmergencyGeometry {
-  lines: Line[];
+  lines: MtpEmergencyLine[];
   x: Map<number, number>;
   start: number;
   end: number;
@@ -77,7 +77,7 @@ export function prepareEmergencyGeometry(
     Number.isFinite(spacing) && spacing > 0
       ? Math.min(MTP_EMERGENCY_RESERVE_SAMPLES, Math.ceil(64 / (spacing * step)) + 1)
       : 0;
-  const lines: Line[] = [];
+  const lines: MtpEmergencyLine[] = [];
   let low = Infinity,
     high = -Infinity,
     samples = 0;
@@ -188,6 +188,27 @@ export function translateEmergencyGeometry(source: MtpRasterFrame, frame: MtpEme
   return { dx, dy: projection.lowY - frame.lowY, start, end };
 }
 
+/** Shared endpoint/gap selection for retained paths and imperative canvas painting. */
+export function visitEmergencyLine(
+  frame: MtpEmergencyGeometry,
+  line: MtpEmergencyLine,
+  view: { start: number; end: number },
+  append: (x: number, y: number) => void
+): void {
+  const first = Math.max(view.start, line.style.period - 1);
+  const last = first + Math.floor((view.end - first) / frame.step) * frame.step;
+  const endpoint = (index: number) =>
+    append(
+      frame.x.get(index) ?? NaN,
+      frame.lowY + (line.values[(index - line.first) / frame.step]! - frame.low) * frame.slope
+    );
+  endpoint(first);
+  for (const point of line.points) {
+    if (point.index > first && point.index < last) append(point.x, point.y);
+  }
+  if (last > first) endpoint(last);
+}
+
 /** Paint a subset of a prepared path with exact native endpoints, preserving gaps. */
 export function paintEmergencyGeometry(
   context: CanvasRenderingContext2D,
@@ -199,8 +220,6 @@ export function paintEmergencyGeometry(
   let vertices = 0;
   context.setLineDash([]);
   for (const line of frame.lines) {
-    const first = Math.max(view.start, line.style.period - 1);
-    const last = first + Math.floor((view.end - first) / frame.step) * frame.step;
     context.strokeStyle = line.style.color;
     context.lineWidth = line.style.width;
     context.globalAlpha = line.style.opacity;
@@ -243,16 +262,7 @@ export function paintEmergencyGeometry(
         begun = true;
       }
     };
-    const endpoint = (index: number) =>
-      append(
-        frame.x.get(index) ?? NaN,
-        frame.lowY + (line.values[(index - line.first) / frame.step]! - frame.low) * frame.slope
-      );
-    endpoint(first);
-    for (const point of line.points) {
-      if (point.index > first && point.index < last) append(point.x, point.y);
-    }
-    if (last > first) endpoint(last);
+    visitEmergencyLine(frame, line, view, append);
     context.stroke();
   }
   return vertices;

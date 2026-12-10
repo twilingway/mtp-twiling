@@ -1,11 +1,8 @@
 import type { MtpRasterFrame } from "./mtp-raster-types.js";
 import { emergencyState, sameEmergencyState } from "./mtp-emergency-state.js";
-import {
-  paintEmergencyGeometry,
-  prepareEmergencyGeometry,
-  translateEmergencyGeometry
-} from "./mtp-emergency-geometry.js";
+import { prepareEmergencyGeometry, translateEmergencyGeometry } from "./mtp-emergency-geometry.js";
 import type { MtpEmergencyGeometry } from "./mtp-emergency-geometry.js";
+import { MtpEmergencyPaths } from "./mtp-emergency-paths.js";
 
 export interface MtpEmergencyStats {
   attempts: number;
@@ -14,6 +11,8 @@ export interface MtpEmergencyStats {
   lastVertices: number;
   preparations: number;
   reuses: number;
+  pathPreparations: number;
+  pathHits: number;
   samples: number;
   lastSamples: number;
   prepareMs: number;
@@ -33,7 +32,8 @@ export interface MtpEmergencyClip {
 /** Current native MA geometry, retained across translations inside a bounded reserve. */
 export class MtpEmergencyPreview {
   private generation = 0;
-  private prepared: { state: unknown[]; frame: MtpEmergencyGeometry }[] = [];
+  private prepared: { state: unknown[]; frame: MtpEmergencyGeometry; paths: MtpEmergencyPaths }[] =
+    [];
   private readonly stats: MtpEmergencyStats = {
     attempts: 0,
     paints: 0,
@@ -41,6 +41,8 @@ export class MtpEmergencyPreview {
     lastVertices: 0,
     preparations: 0,
     reuses: 0,
+    pathPreparations: 0,
+    pathHits: 0,
     samples: 0,
     lastSamples: 0,
     prepareMs: 0,
@@ -90,11 +92,13 @@ export class MtpEmergencyPreview {
       if (state !== null && allowed()) {
         this.prepared = this.prepared.filter((entry) => sameEmergencyState(entry.state, state));
         let frame: MtpEmergencyGeometry | undefined;
+        let paths: MtpEmergencyPaths | undefined;
         let view: ReturnType<typeof translateEmergencyGeometry> = null;
         for (const entry of this.prepared) {
           const translated = translateEmergencyGeometry(source, entry.frame);
           if (translated) {
             frame = entry.frame;
+            paths = entry.paths;
             view = translated;
             break;
           }
@@ -113,9 +117,10 @@ export class MtpEmergencyPreview {
           }
         }
         if (frame && view && current()) {
+          paths ??= new MtpEmergencyPaths();
           // Two bounded ranges retain both ends of a rapid back-and-forth gesture.
           this.prepared = [
-            { state, frame },
+            { state, frame, paths },
             ...this.prepared.filter((entry) => entry.frame !== frame)
           ].slice(0, 2);
           context.save();
@@ -125,13 +130,16 @@ export class MtpEmergencyPreview {
               for (const clip of clips) context.rect(clip.x, clip.y, clip.width, clip.height);
               context.clip();
             }
-            this.stats.lastVertices = paintEmergencyGeometry(
+            const paint = paths.draw(
               context,
               frame,
               view,
               clips,
               1 / source.scope.horizontalPixelRatio
             );
+            this.stats.lastVertices = paint.vertices;
+            if (paint.prepared) this.stats.pathPreparations++;
+            if (paint.hit) this.stats.pathHits++;
             painted = true;
           } finally {
             context.restore();
