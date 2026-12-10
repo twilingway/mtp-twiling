@@ -494,9 +494,13 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
   }));
   f.adapter.setData(bars, false);
   f.ready();
+  f.adapter.setView({ camera: { barSpace: 8, rightOffsetBars: 18 } });
+  f.ready();
   assert.equal(f.chartOptions().grid.vertLines.visible, false);
   assert.equal(f.chartOptions().grid.horzLines.visible, true);
   const camera = f.camera();
+  const writes = f.nativeWrites();
+  const original = JSON.stringify(bars);
   const starts = [];
   const context = {
     save() {},
@@ -528,14 +532,33 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
   assert.equal(views[1].zOrder(), "top");
   views[0].renderer().draw(target);
   const visible = starts.filter(({ x }) => x >= 0 && x <= 800);
-  assert.equal(visible.length, 4);
+  const expectedIndices = Array.from({ length: 10 }, (_, index) => (index + 1) * 10);
+  assert.equal(visible.length, expectedIndices.length);
+  assert.deepEqual(
+    visible.map(({ x }) => x),
+    expectedIndices.map((index) =>
+      Math.round(f.adapter.pointToPixel({
+        timestamp: bars[0].timestamp + index * 86400000,
+        value: 11
+      }).x) + 0.5
+    )
+  );
+  assert.ok(visible.slice(1).every(({ x }, index) => x - visible[index].x === 80));
+  assert.ok(visible.every(({ y }) => y === 0));
   assert.ok(starts.length > visible.length, "calendar grid includes the offscreen reserve");
   const prepared = starts.length;
-  const future = f.adapter.pointToPixel({ timestamp: Date.UTC(2024, 3, 1), value: 11 });
+  const future = f.adapter.pointToPixel({
+    timestamp: bars[0].timestamp + 100 * 86400000,
+    value: 11
+  });
   assert.equal(visible.at(-1).x, Math.round(future.x) + 0.5);
+  const latest = f.adapter.pointToPixel({ timestamp: bars.at(-1).timestamp, value: 11 });
+  assert.ok(future.x > latest.x && future.x <= 800, "a true projected future slot is visible");
   views[1].renderer().draw(target);
   assert.equal(starts.length, prepared, "front drawing layer cannot duplicate calendar grid lines");
   assert.deepEqual(f.camera(), camera);
+  assert.deepEqual(f.nativeWrites(), writes, "drawing the grid cannot write fabricated candles");
+  assert.equal(JSON.stringify(bars), original);
   assert.equal(bars.length, 91);
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "mtp-twiling",
-  "version": "0.3.69",
+  "version": "0.3.70",
   "private": true,
   "type": "module",
   "description": "Личный браузерный терминал с прямым T‑Invest API и локальными сохранениями",

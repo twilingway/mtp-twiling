@@ -448,7 +448,7 @@ test("actual day/month boundary ticks replace repetitive labels in both engines"
   });
   assert.ok(detail.some((t) => t.text.includes(":")));
 });
-test("KLine 9 custom axis installs calendar tick selection and releases its data source", () => {
+test("KLine 9 custom axis installs uniform real-time ticks and releases its data source", () => {
   let template;
   const modules = sources(
     {},
@@ -486,9 +486,9 @@ test("KLine 9 custom axis installs calendar tick selection and releases its data
       template
         .createTicks(params)
         .filter((tick) => tick.coord >= 0 && tick.coord <= 600)
-        .map((t) => t.text)
+        .map((tick) => ({ index: (tick.value - data[0].timestamp) / 86_400_000, x: tick.coord }))
     ),
-    ["2024", "фев", "мар", "апр"]
+    [0, 15, 30, 45, 60, 75, 90].map((index) => ({ index, x: index * 6 }))
   );
   assert.ok(
     template.createTicks(params).some((tick) => tick.coord > 600),

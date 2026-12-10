@@ -459,7 +459,21 @@ function canvas() {
 
 test("shared binding derives grid+axis once, but paints every cleared Y/DPR/height frame", () => {
   const data = bars("2025-01-01T00:00:00Z", 15094);
-  const { load, count } = instrument();
+  let dateCalls = 0;
+  const load = sourceLoader({
+    "i18n/calendar-axis.ts": {
+      calendarAxisDisplay: (...args) => {
+        const display = calendarAxisDisplay(...args);
+        return {
+          ...display,
+          parts: (...values) => {
+            dateCalls++;
+            return display.parts(...values);
+          }
+        };
+      }
+    }
+  });
   const { lightweightCalendar } = load("charts/lightweight-calendar.ts");
   let shift = 0;
   const chart = {
@@ -501,18 +515,24 @@ test("shared binding derives grid+axis once, but paints every cleared Y/DPR/heig
     assert.ok(grid.calls.filter(([kind]) => kind === "line").every(([, , y]) => y === height));
   };
   paint(708, 2.75);
-  assert.equal(count(), 1);
+  const preparedCalls = dateCalls;
+  assert.ok(preparedCalls > 0);
   for (let index = 0; index < 10; index++) paint(600 + index, index % 2 ? 1 : 2.75);
-  assert.equal(count(), 1, "Y/height/DPR repaint must not derive ticks or dates again");
+  assert.equal(
+    dateCalls,
+    preparedCalls,
+    "Y/height/DPR repaint must not format prepared dates again"
+  );
   data[0] = { ...data[0], close: 123, volume: 456 };
   paint(700, 1);
-  assert.equal(count(), 1);
+  assert.equal(dateCalls, preparedCalls);
   shift = 0.000000001;
   paint(700, 1);
-  assert.equal(count(), 1, "pan retains semantic ticks");
+  assert.equal(dateCalls, preparedCalls, "pan retains prepared uniform marks");
   binding.invalidate();
   paint(700, 1);
-  assert.equal(count(), 2);
+  assert.ok(dateCalls > preparedCalls);
+  const invalidatedCalls = dateCalls;
   binding.dispose();
   grid.clearRect();
   axisCanvas.clearRect();
@@ -529,17 +549,21 @@ test("shared binding derives grid+axis once, but paints every cleared Y/DPR/heig
           bitmapSize: { width: 800, height: 28 }
         })
     });
-  assert.equal(count(), 2, "stale views cannot repopulate the cache after dispose");
+  assert.equal(
+    dateCalls,
+    invalidatedCalls,
+    "stale views cannot repopulate the cache after dispose"
+  );
   assert.deepEqual(grid.calls, []);
   assert.deepEqual(axisCanvas.calls, []);
 });
 
 test("real adapter invalidates setData and temporal insertions but retains same-time OHLC updates", () => {
   const fixture = nativeFixture("lightweight");
-  const { CalendarAxisTicksCache } = fixture.load("model/intervals/axis-ticks-cache.ts");
-  const original = CalendarAxisTicksCache.prototype.clear;
+  const { UniformAxisTicksCache } = fixture.load("model/intervals/uniform-axis-ticks.ts");
+  const original = UniformAxisTicksCache.prototype.clear;
   let clears = 0;
-  CalendarAxisTicksCache.prototype.clear = function () {
+  UniformAxisTicksCache.prototype.clear = function () {
     clears++;
     return original.call(this);
   };
@@ -576,6 +600,6 @@ test("real adapter invalidates setData and temporal insertions but retains same-
     fixture.adapter.destroy();
     assert.equal(clears, 6);
   } finally {
-    CalendarAxisTicksCache.prototype.clear = original;
+    UniformAxisTicksCache.prototype.clear = original;
   }
 });

@@ -1,6 +1,6 @@
 import { registerXAxis } from "klinecharts";
 import type { Chart } from "klinecharts";
-import { CalendarAxisTicksCache } from "../model/intervals/axis-ticks-cache.js";
+import { UniformAxisTicksCache } from "../model/intervals/uniform-axis-ticks.js";
 import type { Timeframe, Candle } from "../model/types.js";
 import type { CalendarAxisDisplay } from "../i18n/calendar-axis.js";
 
@@ -16,7 +16,7 @@ export function attachCalendarXAxis(
     getData,
     timeframe,
     display,
-    cache: new CalendarAxisTicksCache(),
+    cache: new UniformAxisTicksCache(),
     revision: 0,
     previous: null as WeakRef<readonly Candle[]> | null,
     length: -1,
@@ -29,7 +29,7 @@ export function attachCalendarXAxis(
     source.chart = null;
     source.getData = () => [];
     source.previous = null;
-    source.cache.clear();
+    source.cache.dispose();
   };
 }
 /** v9 axis callbacks have no extendData argument. A weak context keeps old callbacks owner-isolated. */
@@ -39,7 +39,7 @@ function calendarTicks(
     getData: () => readonly Candle[];
     timeframe: Timeframe;
     display: CalendarAxisDisplay | undefined;
-    cache: CalendarAxisTicksCache;
+    cache: UniformAxisTicksCache;
     revision: number;
     previous: WeakRef<readonly Candle[]> | null;
     length: number;
@@ -73,6 +73,8 @@ function calendarTicks(
           width: bounding.width,
           revision: source.revision,
           exactCoordinates: true,
+          fontSize:
+            typeof chart.getStyles === "function" ? chart.getStyles().xAxis.tickText.size : 11,
           ...(spacing !== undefined ? { spacing } : {}),
           coordinate: (index) => {
             const point = chart.convertToPixel({ dataIndex: index }, { paneId: "candle_pane" });
