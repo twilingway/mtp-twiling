@@ -4,8 +4,9 @@ import { createSourceLoader } from "./technical-volume-registration-fixture.mjs"
 
 const load = createSourceLoader();
 const { MtpModel, MTP_COMBINED_PERIODS } = load("model/mtp.js");
-const { MtpEmergencyPreview, MTP_EMERGENCY_POINT_LIMIT, MTP_EMERGENCY_VERTEX_LIMIT } = load(
-  "model/mtp-worker-emergency.js"
+const { MtpEmergencyPreview } = load("model/mtp-worker-emergency.js");
+const { MTP_EMERGENCY_SAMPLE_LIMIT, MTP_EMERGENCY_RESERVE_SAMPLES } = load(
+  "model/mtp-emergency-geometry.js"
 );
 
 function fixture(length = 5425, periods = MTP_COMBINED_PERIODS) {
@@ -91,7 +92,7 @@ function fixture(length = 5425, periods = MTP_COMBINED_PERIODS) {
   return { frame, model, calls, lines };
 }
 
-test("coarse preview has a history-independent total budget and uses real SMA/style/DPR coordinates", () => {
+test("quality preview bounds native input by visible sampling and uses real SMA/style/DPR coordinates", () => {
   for (const length of [5425, 100000]) {
     const f = fixture(length);
     if (length > 5425) {
@@ -101,22 +102,36 @@ test("coarse preview has a history-independent total budget and uses real SMA/st
     let clock = 0;
     const preview = new MtpEmergencyPreview(() => ++clock);
     assert.equal(preview.draw(f.frame), true);
-    assert.ok(f.calls.sma <= MTP_EMERGENCY_VERTEX_LIMIT);
-    assert.ok(f.calls.x <= MTP_EMERGENCY_VERTEX_LIMIT);
+    const budget = MTP_COMBINED_PERIODS.length * MTP_EMERGENCY_SAMPLE_LIMIT;
+    assert.ok(f.calls.sma <= budget);
+    assert.ok(f.calls.x <= budget + 3);
     assert.equal(f.calls.y, 3);
     assert.equal(f.calls.forbidden, 0);
     assert.equal(f.lines.length, MTP_COMBINED_PERIODS.length);
     for (let line = 0; line < f.lines.length; line++) {
       const path = f.lines[line],
         period = MTP_COMBINED_PERIODS[line];
-      assert.ok(path.points.length <= MTP_EMERGENCY_POINT_LIMIT);
+      assert.ok(path.points.length <= MTP_EMERGENCY_SAMPLE_LIMIT);
       assert.deepEqual(
         [path.color, path.width, path.opacity, path.cap, path.join],
         ["#a1b2c3", 2.5, 0.37, "round", "bevel"]
       );
-      for (const [, x, y] of path.points) {
+      const start = Math.max(0, Math.floor(f.frame.from) - 1);
+      const end = Math.min(length - 1, Math.ceil(f.frame.to) + 1);
+      const step = Math.max(1, Math.ceil((end - start) / 3000));
+      const anchor = Math.max(start, period - 1);
+      for (const [, x] of path.points) {
         const index = (x - 7) * 2;
         assert.ok(Number.isInteger(index) && index >= period - 1 && index < length);
+        assert.equal((index - anchor) % step, 0, "every retained point belongs to the native grid");
+      }
+      for (const point of [
+        path.points[0],
+        path.points[Math.floor(path.points.length / 2)],
+        path.points.at(-1)
+      ]) {
+        const [, x, y] = point;
+        const index = (x - 7) * 2;
         const realMean =
           f.model.data
             .slice(index + 1 - period, index + 1)
@@ -127,21 +142,30 @@ test("coarse preview has a history-independent total budget and uses real SMA/st
     const stats = preview.status();
     assert.equal(stats.attempts, 1);
     assert.equal(stats.paints, 1);
-    assert.ok(stats.vertices <= MTP_EMERGENCY_VERTEX_LIMIT);
-    assert.equal(stats.timeMs, 1);
-    assert.equal(stats.maxMs, 1, "the diagnostic clock wraps preparation and painting");
+    assert.ok(stats.vertices <= budget);
+    assert.equal(stats.lastSamples, f.calls.sma);
+    assert.equal(stats.preparations, 1);
+    assert.equal(stats.reuses, 0);
+    assert.ok(stats.prepareMs > 0);
+    assert.ok(stats.timeMs >= stats.prepareMs);
+    assert.equal(stats.maxMs, stats.timeMs, "the diagnostic clock wraps preparation and painting");
   }
 });
 
-test("the total cap also bounds many periods, and excessive period counts reject before SMA work", () => {
+test("many periods retain their own bounded native input, while excessive counts reject before SMA work", () => {
   const f = fixture(
     5425,
     Array.from({ length: 2048 }, (_, i) => i + 1)
   );
   const preview = new MtpEmergencyPreview();
   assert.equal(preview.draw(f.frame), true);
-  assert.equal(f.calls.sma, MTP_EMERGENCY_VERTEX_LIMIT);
-  assert.equal(preview.status().lastVertices, MTP_EMERGENCY_VERTEX_LIMIT);
+  const nativeCount = 2701 - 2299 + 1;
+  assert.ok(f.calls.sma <= 2048 * (nativeCount + 2 * MTP_EMERGENCY_RESERVE_SAMPLES));
+  assert.ok(preview.status().lastVertices <= f.calls.sma);
+  const prepared = f.calls.sma;
+  assert.equal(preview.draw(f.frame), true);
+  assert.equal(f.calls.sma, prepared, "repeated draws of a prepared range do no MA work");
+  assert.equal(preview.status().reuses, 1);
   f.model.periods = Array.from({ length: 2049 }, (_, i) => i + 1);
   const before = f.calls.sma;
   assert.equal(preview.draw(f.frame), false);
@@ -150,11 +174,10 @@ test("the total cap also bounds many periods, and excessive period counts reject
 
 test("sampled null/nonfinite X and SMA gaps restart paths instead of joining across them", () => {
   const f = fixture();
-  const count = Math.min(32, Math.floor(4096 / f.model.periods.length));
   const start = 2299,
     end = 2701;
-  const gapX = start + Math.floor((5 * (end - start)) / (count - 1));
-  const gapValue = start + Math.floor((10 * (end - start)) / (count - 1));
+  const gapX = start + 65;
+  const gapValue = end - 65;
   f.frame.xFor = (index) => (index === gapX ? null : index * 0.5 + 7);
   const sma = f.model.sma;
   f.model.sma = (index, period) => (index === gapValue ? NaN : sma(index, period));
@@ -231,7 +254,7 @@ test("updates, reset, in-place style changes, view changes and cancellation duri
     assert.equal(preview.draw(f.frame), false, kind);
     assert.equal(f.lines.length, 0, kind);
     assert.equal(preview.status().paints, 0);
-    assert.ok(f.calls.sma <= MTP_EMERGENCY_VERTEX_LIMIT);
+    assert.ok(f.calls.sma <= MTP_COMBINED_PERIODS.length * MTP_EMERGENCY_SAMPLE_LIMIT);
     if (kind === "cancel") assert.equal(preview.status().cancelled, 1);
   }
 });

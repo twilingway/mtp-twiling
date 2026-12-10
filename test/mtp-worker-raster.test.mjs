@@ -35,7 +35,7 @@ const { MtpWorkerRasterCache } = load("model/mtp-worker-raster-cache.js");
 const { mtpWorkerIntent } = load("model/mtp-worker-snapshot.js");
 const { paintMtpWorkerFrame, MTP_WORKER_PROTOCOL } = load("model/mtp-worker-protocol.js");
 const { MtpWorkerRefill } = load("model/mtp-worker-refill.js");
-const { MTP_EMERGENCY_VERTEX_LIMIT } = load("model/mtp-worker-emergency.js");
+const { MTP_EMERGENCY_SAMPLE_LIMIT } = load("model/mtp-emergency-geometry.js");
 const { mtpWorkerBuffer } = load("model/mtp-worker-buffer.js");
 const { mtpWorkerGeometry, mtpWorkerContentKey, mtpWorkerPreview } = load(
   "model/mtp-worker-geometry.js"
@@ -615,7 +615,7 @@ test("half-reserve prefetch runs before any missing edge and stays cheap, bounde
   f.cache.destroy();
 });
 
-test("even a one-pixel uncovered edge uses full coarse instead of a nearly complete bitmap", () => {
+test("a one-pixel uncovered edge retains the detailed bitmap and fills only the missing strip", () => {
   const f = fixture({ now: () => 0 }),
     { frame, camera } = partialFrame();
   f.ready();
@@ -637,8 +637,67 @@ test("even a one-pixel uncovered edge uses full coarse instead of a nearly compl
   const blits = frame.scope.context.blits.length,
     paints = f.cache.status().emergency.paints;
   f.cache.draw(frame, true);
-  assert.equal(frame.scope.context.blits.length, blits, "no partial/coarse double alpha");
+  assert.equal(frame.scope.context.blits.length, blits + 1, "safe bitmap remains detailed");
   assert.equal(f.cache.status().emergency.paints, paints + 1);
+  const [missing, retained] = frame.scope.context.clips.slice(-2);
+  assert.equal(missing[0], 0);
+  assert.equal(missing[0] + missing[2], retained[0], "disjoint physical-pixel seam");
+  assert.equal(retained[0] + retained[2], 1000);
+  f.cache.destroy();
+});
+
+test("physical-pixel snapping fills sub-epsilon gaps on either side of a scaled preview", () => {
+  for (const right of [false, true]) {
+    const f = fixture({ now: () => 0 }),
+      { frame } = partialFrame();
+    f.ready();
+    f.cache.draw(frame);
+    f.result();
+    f.cache.draw(frame);
+    const origin = mtpWorkerIntent(frame);
+    const geometry = mtpWorkerGeometry(
+      frame,
+      origin,
+      mtpWorkerContentKey(frame),
+      mtpWorkerContentKey(frame, true)
+    );
+    const x = frame.xFor;
+    frame.xFor = (index) => x(index) * 3 + (right ? -3500 - 1e-8 : 1500 + 1e-8);
+    const plan = mtpWorkerPreview(frame, geometry);
+    assert.equal(plan.covered, false);
+    assert.equal(plan.uncovered, false, "geometry epsilon alone misses this physical-pixel strip");
+    const before = f.cache.status().emergency.paints;
+    f.cache.draw(frame, true);
+    assert.equal(
+      f.cache.status().emergency.paints,
+      before + 1,
+      "snapped uncovered clips, rather than the old epsilon flag, govern geometry fill"
+    );
+    const rectangles = frame.scope.context.clips.slice(-2);
+    assert.equal(rectangles[0][2], 1, "exactly one newly exposed physical pixel");
+    f.cache.destroy();
+  }
+});
+
+test("a held dense bitmap cannot display a different current native sampling phase", () => {
+  const f = fixture({ now: () => 0 }),
+    { frame } = lightweightFrame();
+  f.ready();
+  f.cache.draw(frame);
+  f.result();
+  f.cache.draw(frame);
+  const blits = frame.scope.context.blits.length,
+    before = f.cache.status().emergency.paints;
+  // Dense sampling remains step 2, but start=8 changes the short-period native anchors.
+  frame.from = 9;
+  f.cache.draw(frame, true);
+  assert.equal(
+    frame.scope.context.blits.length,
+    blits,
+    "old bitmap phase is replaced by current native geometry even if its coverage is complete"
+  );
+  assert.equal(f.cache.status().emergency.paints, before + 1);
+  assert.equal(f.cache.pending(), true);
   f.cache.destroy();
 });
 
@@ -785,8 +844,8 @@ test("unchanged LW redraws reuse exact ready and in-flight keys without history 
   assert.equal(reads.extrema, before.extrema);
   assert.equal(reads.prefix, before.prefix);
   assert.ok(
-    reads.x - before.x <= 60 * (MTP_EMERGENCY_VERTEX_LIMIT + 3),
-    "warmup phases may use different X samples, but even no-bitmap work has a fixed total budget"
+    reads.x - before.x <= 60 * 6,
+    "an unchanged prepared native path uses only constant-size camera probes"
   );
   f.result();
   f.cache.draw(frame);
@@ -815,14 +874,25 @@ test("a jump beyond one captured viewport paints bounded current-data MA until e
   f.cache.draw(frame);
   const a = f.result();
   f.cache.draw(frame);
+  const origin = mtpWorkerIntent(frame);
+  const geometry = mtpWorkerGeometry(
+    frame,
+    origin,
+    mtpWorkerContentKey(frame),
+    mtpWorkerContentKey(frame, true)
+  );
   const baseline = { ...f.cache.status().emergency },
     blits = frame.scope.context.blits.length;
-  camera(600);
+  camera(1000); // Exceeds the 424-bar pane plus its real 500 CSS-pixel reserve.
+  assert.equal(mtpWorkerPreview(frame, geometry).clip, null, "genuine zero bitmap overlap");
   f.cache.draw(frame, true);
   const job = f.messages.at(-1),
     sampled = f.cache.status().emergency;
   assert.equal(sampled.paints, baseline.paints + 1);
-  assert.ok(sampled.lastVertices > 0 && sampled.lastVertices <= MTP_EMERGENCY_VERTEX_LIMIT);
+  assert.ok(
+    sampled.lastVertices > 0 &&
+      sampled.lastVertices <= frame.model.periods.length * MTP_EMERGENCY_SAMPLE_LIMIT
+  );
   assert.equal(
     frame.scope.context.blits.length,
     blits,
@@ -833,14 +903,19 @@ test("a jump beyond one captured viewport paints bounded current-data MA until e
   const busyReads = { ...reads },
     busySnapshots = f.cache.status().snapshots;
   clock = 10;
-  camera(605);
+  camera(1005);
   for (let i = 0; i < 20; i++) f.cache.draw(frame, true);
   assert.equal(f.cache.status().emergency.paints, sampled.paints + 20);
   assert.equal(reads.prefix, busyReads.prefix);
   assert.equal(reads.extrema, busyReads.extrema);
   assert.equal(f.cache.status().snapshots, busySnapshots);
   assert.equal(f.cache.status().dispatched, 2);
-  assert.equal(f.cache.pending(), true, "coarse real points never complete exact readiness");
+  assert.equal(f.cache.pending(), true, "native preview never completes exact readiness");
+  assert.equal(
+    f.cache.status().emergency.samples,
+    sampled.samples,
+    "small repeated translations never rescan SMA values"
+  );
   f.result(job);
   const beforeBitmap = f.cache.status().emergency.paints;
   f.cache.draw(frame, true);
@@ -858,7 +933,7 @@ test("a jump beyond one captured viewport paints bounded current-data MA until e
   f.cache.destroy();
 });
 
-test("covered bitmap stays native while an uncovered clip uses full real coarse without double alpha", () => {
+test("covered bitmap stays native while missing geometry uses disjoint complementary clips", () => {
   const f = fixture({ now: () => 0 }),
     { frame, camera } = partialFrame();
   f.ready();
@@ -884,11 +959,11 @@ test("covered bitmap stays native while an uncovered clip uses full real coarse 
   );
   const blits = frame.scope.context.blits.length;
   f.cache.draw(frame, true);
-  assert.equal(frame.scope.context.blits.length, blits);
+  assert.equal(frame.scope.context.blits.length, blits + 1);
   assert.equal(
     f.cache.status().emergency.paints,
     emergency + 1,
-    "coarse replaces a mostly-missing bitmap; it is never painted underneath that partial bitmap"
+    "native geometry fills the missing part while the safe detailed bitmap remains"
   );
   f.cache.destroy();
 });
@@ -1248,13 +1323,13 @@ test("long held pan prefetches at most once per 150ms, then idle draws latest ex
     sent.length * 2,
     "core and captured bounds scan only on dispatch"
   );
-  assert.equal(
+  assert.ok(
     frame.scope.context.blits.length -
       blits +
       f.cache.status().emergency.paints -
-      before.emergency.paints,
-    80,
-    "every pan frame uses exactly one visible path: safe bitmap or full coarse, never both"
+      before.emergency.paints >=
+      80,
+    "every pan frame remains visible; uncovered frames compose bitmap and native geometry"
   );
   clock += 10;
   camera(401);

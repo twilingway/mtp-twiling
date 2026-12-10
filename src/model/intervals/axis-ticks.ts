@@ -49,6 +49,10 @@ export function calendarAxisTicks(
     width: number;
     coordinate: (index: number) => number;
     display?: CalendarAxisDisplay;
+    /** A canonical suffix must retain the exact semantic zoom despite large X subtraction. */
+    spacing?: number;
+    /** Previously accepted protected-prefix marks close enough to constrain this suffix. */
+    seedTicks?: readonly CalendarAxisTick[];
   }
 ): CalendarAxisTick[] | null {
   if (!hasCalendarAxis(timeframe)) return null;
@@ -58,7 +62,7 @@ export function calendarAxisTicks(
     to = Math.min(domain.lastIndex, Math.ceil(options.to));
   if (from > to || options.width <= 0) return [];
   const origin = options.coordinate(from);
-  const spacing = Math.abs(options.coordinate(from + 1) - origin);
+  const spacing = options.spacing ?? Math.abs(options.coordinate(from + 1) - origin);
   if (!Number.isFinite(origin) || !Number.isFinite(spacing) || spacing <= 0) return [];
   const futureFrom = Math.max(from, Math.floor(from - origin / spacing) - 1);
   const futureTo = Math.min(to, Math.ceil(from + (options.width - origin) / spacing) + 1);
@@ -141,18 +145,46 @@ export function calendarAxisTicks(
       candidates.push({ tick: { coord, value: timestamp, text }, priority });
   }
   const selected: CalendarAxisTick[] = [];
+  // Accepted marks are at least 56 CSS pixels apart, so a cell holds at most one mark.
+  // Look only in the bounded collision neighbourhood instead of walking every prior label.
+  const cells = new Map<number, CalendarAxisTick>();
+  const seeded = new Set<number>();
+  for (const tick of options.seedTicks ?? []) {
+    if (seeded.has(tick.value)) continue;
+    selected.push(tick);
+    cells.set(Math.floor(tick.coord / 56), tick);
+    seeded.add(tick.value);
+  }
+  const maxTextLength = candidates.reduce(
+    (length, { tick }) => Math.max(length, tick.text.length),
+    selected.reduce((length, tick) => Math.max(length, tick.text.length), 0)
+  );
   // Reserve year/month/day boundaries first, then fill detail without label collisions.
   for (const { tick } of candidates.sort(
     (a, b) => b.priority - a.priority || a.tick.coord - b.tick.coord
   )) {
-    if (
-      selected.every(
-        (other) =>
-          Math.abs(other.coord - tick.coord) >=
+    if (seeded.has(tick.value)) continue;
+    const radius = Math.max(56, (maxTextLength + tick.text.length) * 3.5);
+    let collision = false;
+    for (
+      let cell = Math.floor((tick.coord - radius) / 56);
+      cell <= Math.floor((tick.coord + radius) / 56);
+      cell++
+    ) {
+      const other = cells.get(cell);
+      if (
+        other &&
+        Math.abs(other.coord - tick.coord) <
           Math.max(56, (other.text.length + tick.text.length) * 3.5)
-      )
-    )
+      ) {
+        collision = true;
+        break;
+      }
+    }
+    if (!collision) {
       selected.push(tick);
+      cells.set(Math.floor(tick.coord / 56), tick);
+    }
   }
   return selected.sort((a, b) => a.coord - b.coord);
 }

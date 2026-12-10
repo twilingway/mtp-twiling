@@ -527,11 +527,14 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
   assert.equal(views[0].zOrder(), "bottom");
   assert.equal(views[1].zOrder(), "top");
   views[0].renderer().draw(target);
-  assert.equal(starts.length, 4);
+  const visible = starts.filter(({ x }) => x >= 0 && x <= 800);
+  assert.equal(visible.length, 4);
+  assert.ok(starts.length > visible.length, "calendar grid includes the offscreen reserve");
+  const prepared = starts.length;
   const future = f.adapter.pointToPixel({ timestamp: Date.UTC(2024, 3, 1), value: 11 });
-  assert.equal(starts.at(-1).x, Math.round(future.x) + 0.5);
+  assert.equal(visible.at(-1).x, Math.round(future.x) + 0.5);
   views[1].renderer().draw(target);
-  assert.equal(starts.length, 4, "front drawing layer cannot duplicate calendar grid lines");
+  assert.equal(starts.length, prepared, "front drawing layer cannot duplicate calendar grid lines");
   assert.deepEqual(f.camera(), camera);
   assert.equal(bars.length, 91);
 });

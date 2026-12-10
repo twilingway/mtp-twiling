@@ -9,7 +9,6 @@ import {
   mtpWorkerContentKey,
   mtpWorkerExact,
   mtpWorkerGeometry,
-  mtpWorkerPreview,
   mtpWorkerPreviewScore
 } from "./mtp-worker-geometry.js";
 import type { MtpWorkerGeometry, MtpWorkerMatrix } from "./mtp-worker-geometry.js";
@@ -17,6 +16,8 @@ import { MtpWorkerRefill } from "./mtp-worker-refill.js";
 import type { MtpWorkerPreviewPlan } from "./mtp-worker-geometry.js";
 import type { MtpWorkerReadyBitmap as Ready } from "./mtp-worker-geometry.js";
 import { MtpEmergencyPreview } from "./mtp-worker-emergency.js";
+import type { MtpEmergencyClip } from "./mtp-worker-emergency.js";
+import { mtpPreviewComposition, mtpQualityPreview } from "./mtp-preview-composition.js";
 import type { MtpRasterWorker, MtpWorkerEnvironment, MtpWorkerStatus } from "./mtp-worker-types.js";
 export type { MtpRasterWorker, MtpWorkerEnvironment, MtpWorkerStatus } from "./mtp-worker-types.js";
 import type { MtpWorkerDispatched as Dispatched } from "./mtp-worker-types.js";
@@ -321,7 +322,7 @@ export class MtpWorkerRasterCache {
       this.forcedKey = undefined;
     } else this.previews++;
   }
-  private coarse(source: MtpRasterFrame): boolean {
+  private coarse(source: MtpRasterFrame, clips?: readonly MtpEmergencyClip[]): boolean {
     const key = this.lastContentKey;
     return this.emergency.draw(
       source,
@@ -329,18 +330,19 @@ export class MtpWorkerRasterCache {
         this.state !== "fallback" &&
         this.state !== "destroyed" &&
         this.owner === source.model &&
-        key === this.lastContentKey
+        key === this.lastContentKey,
+      clips
     );
   }
   private preview(source: MtpRasterFrame): MtpWorkerPreviewPlan | undefined {
     const ready = this.ready;
-    const plan = ready ? mtpWorkerPreview(source, ready.geometry) : undefined;
+    const plan = ready ? mtpQualityPreview(source, ready.geometry) : undefined;
     if (ready && plan?.covered) this.blit(source, ready, plan.matrix, false);
     else if (ready && plan?.clip) {
       const context = source.scope.context,
-        clip = plan.clip;
-      if (plan.uncovered) {
-        if (this.coarse(source)) return plan;
+        { clip, uncovered } = mtpPreviewComposition(source, plan.clip);
+      if (uncovered.length > 0) {
+        this.coarse(source, uncovered);
         if (
           this.ready !== ready ||
           this.owner !== source.model ||

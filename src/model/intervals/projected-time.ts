@@ -103,7 +103,10 @@ export function projectedCalendarIndices(
     }
     return lo;
   };
-  for (let start = first; start <= last; start += stride) {
+  // Keep the sampling cells fixed when an atlas extends or rebuilds only its trailing suffix.
+  const aligned =
+    domain.firstFutureIndex + Math.floor((first - domain.firstFutureIndex) / stride) * stride;
+  for (let start = aligned; start <= last; start += stride) {
     const end = Math.min(last, start + stride - 1);
     indices.add(start);
     let monthStart = boundary(start, end, month);
@@ -122,5 +125,5 @@ export function projectedCalendarIndices(
     );
     if (clock >= start && clock <= end) indices.add(clock);
   }
-  return [...indices].sort((a, b) => a - b);
+  return [...indices].filter((index) => index >= first).sort((a, b) => a - b);
 }

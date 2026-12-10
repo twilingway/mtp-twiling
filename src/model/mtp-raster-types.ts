@@ -49,7 +49,7 @@ export interface MtpRasterFrame {
   mode: number | undefined;
   /** Only the LW SDK's known uniform logical axis may use constant-cost camera probes. */
   uniformX?: "lightweight";
-  xFor(index: number): number | null;
-  yFor(price: number): number | null;
+  xFor(this: void, index: number): number | null;
+  yFor(this: void, price: number): number | null;
   paint(context: CanvasRenderingContext2D, from?: number, to?: number): void;
 }
