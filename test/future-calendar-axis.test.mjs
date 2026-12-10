@@ -288,18 +288,26 @@ test("KLine uses unclipped native visible indices and never moves the camera or 
     bounding: { width: 1200 },
     defaultTicks: []
   });
-  assert.ok(result.some((tick) => tick.value === at("2026-02-01")));
+  assert.ok(
+    result.some((tick) => tick.value === at("2026-01-31")),
+    "the first real bar retains its global year-priority label"
+  );
+  assert.ok(
+    !result.some((tick) => tick.value === at("2026-02-01")),
+    "a month six pixels from that reserved label is suppressed consistently"
+  );
+  assert.ok(result.some((tick) => tick.value === at("2026-03-01")));
   assert.ok(result.some((tick) => tick.value === at("2026-07-01")));
   assert.deepEqual(
-    values(result),
+    values(result.filter((tick) => tick.coord >= 0 && tick.coord <= 1200)),
     values(
       calendarAxisTicks(data, "1d", {
-        from: 1,
-        to: 200,
-        width: 1200,
-        coordinate: (index) => 40 + index * 6,
+        from: 0,
+        to: projectedCalendarDomain(data, DAY).lastIndex,
+        width: (projectedCalendarDomain(data, DAY).lastIndex + 1) * 6,
+        coordinate: (index) => index * 6,
         display: display("1d")
-      })
+      }).filter((tick) => tick.coord + 40 >= 0 && tick.coord + 40 <= 1200)
     )
   );
   dispose();

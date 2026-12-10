@@ -481,7 +481,19 @@ test("KLine 9 custom axis installs calendar tick selection and releases its data
     bounding: { width: 600 },
     defaultTicks: [{ coord: 0, value: 1, text: "old" }]
   };
-  assert.deepEqual(plain(template.createTicks(params).map((t) => t.text)), ["2024", "фев", "мар"]);
+  assert.deepEqual(
+    plain(
+      template
+        .createTicks(params)
+        .filter((tick) => tick.coord >= 0 && tick.coord <= 600)
+        .map((t) => t.text)
+    ),
+    ["2024", "фев", "мар", "апр"]
+  );
+  assert.ok(
+    template.createTicks(params).some((tick) => tick.coord > 600),
+    "KLine receives the shared offscreen reserve"
+  );
   dispose();
   assert.deepEqual(plain(template.createTicks(params)), params.defaultTicks);
 });

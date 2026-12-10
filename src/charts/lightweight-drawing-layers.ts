@@ -18,6 +18,7 @@ export function lightweightDrawingLayers(
       ratio: number
     ): void;
     timeAxisPaneViews: NonNullable<ISeriesPrimitive<Time>["timeAxisPaneViews"]>;
+    setRequestUpdate?(request: () => void): void;
   }
 ) {
   let axisLabels: DrawingAxisLabels | null = null;
@@ -141,6 +142,10 @@ export function lightweightDrawingLayers(
     }
     for (const entry of layers.values()) entry.request();
   }
+  const redraw = () => {
+    for (const entry of layers.values()) entry.request();
+  };
+  calendar.setRequestUpdate?.(redraw);
   return {
     refresh,
     setAxisLabels(next: DrawingAxisLabels | null) {
@@ -154,9 +159,7 @@ export function lightweightDrawingLayers(
           layers.delete(key);
         }
     },
-    redraw: () => {
-      for (const entry of layers.values()) entry.request();
-    },
+    redraw,
     dispose() {
       for (const entry of layers.values()) entry.series.detachPrimitive(entry.primitive);
       layers.clear();

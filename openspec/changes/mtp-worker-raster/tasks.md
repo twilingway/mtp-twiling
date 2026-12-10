@@ -1,5 +1,8 @@
 # Tasks
 
+Прежнее coarse-поведение пересматривается в `mtp-pan-preview-quality`; исторические отметки
+выполнения и незавершённые проверки этого изменения сохраняются.
+
 ## 1. Исходный замер
 
 - [x] 1.1 Измерить actual draw/reset/update и long tasks на baseline; сохранить dataset/camera/build

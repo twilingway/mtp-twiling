@@ -66,9 +66,7 @@ export function paintCalendarAxis(
   context.textAlign = "center";
   context.textBaseline = "middle";
   for (const tick of ticks) {
-    const halfWidth = context.measureText(tick.text).width / 2;
-    const x = Math.max(halfWidth + 2, Math.min(options.width - halfWidth - 2, tick.coord));
-    context.fillText(tick.text, x, options.height / 2);
+    context.fillText(tick.text, tick.coord, options.height / 2);
   }
   context.restore();
 }
