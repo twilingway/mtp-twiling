@@ -1,7 +1,7 @@
 import type { IChartApi, ISeriesPrimitive, Logical, Time } from "lightweight-charts";
-import { calendarAxisDisplay } from "../i18n/calendar-axis.js";
+import { marketCalendarAxisDisplay } from "../i18n/market-calendar-axis.js";
 import { hasCalendarAxis } from "../model/intervals/axis-ticks.js";
-import { UniformAxisTicksCache } from "../model/intervals/uniform-axis-ticks.js";
+import { TradingViewAxisTicksCache } from "../model/intervals/tradingview-axis-ticks.js";
 import { chartPalette } from "../model/theme.js";
 import type { Candle } from "../model/types.js";
 import type { ChartOptions } from "./adapter.js";
@@ -15,9 +15,9 @@ export function lightweightCalendar(
   data: () => readonly Candle[]
 ) {
   const { timeframe, settings } = options;
-  const display = calendarAxisDisplay(timeframe, options);
+  const display = marketCalendarAxisDisplay(timeframe, options, options.row);
   const palette = chartPalette(settings);
-  const cache = new UniformAxisTicksCache();
+  const cache = new TradingViewAxisTicksCache();
   let requestPaint = () => {};
   const axisRaster = new CalendarPanRaster(undefined, () => requestPaint());
   const gridRaster = new CalendarPanRaster(undefined, () => requestPaint());

@@ -1,6 +1,6 @@
 import { registerXAxis } from "klinecharts";
 import type { Chart } from "klinecharts";
-import { UniformAxisTicksCache } from "../model/intervals/uniform-axis-ticks.js";
+import { TradingViewAxisTicksCache } from "../model/intervals/tradingview-axis-ticks.js";
 import type { Timeframe, Candle } from "../model/types.js";
 import type { CalendarAxisDisplay } from "../i18n/calendar-axis.js";
 
@@ -16,7 +16,7 @@ export function attachCalendarXAxis(
     getData,
     timeframe,
     display,
-    cache: new UniformAxisTicksCache(),
+    cache: new TradingViewAxisTicksCache(),
     revision: 0,
     previous: null as WeakRef<readonly Candle[]> | null,
     length: -1,
@@ -39,7 +39,7 @@ function calendarTicks(
     getData: () => readonly Candle[];
     timeframe: Timeframe;
     display: CalendarAxisDisplay | undefined;
-    cache: UniformAxisTicksCache;
+    cache: TradingViewAxisTicksCache;
     revision: number;
     previous: WeakRef<readonly Candle[]> | null;
     length: number;

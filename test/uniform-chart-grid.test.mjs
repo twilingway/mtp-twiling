@@ -389,7 +389,7 @@ test("large font changes density, while invalid geometry and out-of-horizon view
     assert.deepEqual(cache.get(data, "1d", options(data, changes)), []);
 });
 
-test("Lightweight uses the same uniform marks for grid/axis and preserves phase on invalidate", () => {
+test("Lightweight uses the same calendar marks for grid/axis and preserves boundaries on invalidate", () => {
   const { lightweightCalendar } = load("charts/lightweight-calendar.ts");
   let data = bars("2026-01-06T00:00:00Z", 120),
     start = 20;
@@ -442,7 +442,9 @@ test("Lightweight uses the same uniform marks for grid/axis and preserves phase 
       grid,
       labels.map((label) => label.x)
     );
-    assert.ok(grid.slice(1).every((x, index) => x - grid[index] === 80));
+    assert.ok(labels.some(({ text }) => text === "Feb"));
+    assert.ok(labels.some(({ text }) => text === "Mar"));
+    assert.ok(labels.every(({ text }) => /^\d{4}$|^[A-Z][a-z]{2}$/.test(text)));
     return grid.slice();
   };
   const before = paint().filter((x) => x >= 0 && x <= 800);

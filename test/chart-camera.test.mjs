@@ -532,7 +532,7 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
   assert.equal(views[1].zOrder(), "top");
   views[0].renderer().draw(target);
   const visible = starts.filter(({ x }) => x >= 0 && x <= 800);
-  const expectedIndices = Array.from({ length: 10 }, (_, index) => (index + 1) * 10);
+  const expectedIndices = [31, 60, 91]; // Feb 1, Mar 1, projected Apr 1.
   assert.equal(visible.length, expectedIndices.length);
   assert.deepEqual(
     visible.map(({ x }) => x),
@@ -543,12 +543,12 @@ test("Lightweight binds real and visible future calendar grid to the bottom prim
       }).x) + 0.5
     )
   );
-  assert.ok(visible.slice(1).every(({ x }, index) => x - visible[index].x === 80));
+  assert.deepEqual(visible.slice(1).map(({ x }, index) => x - visible[index].x), [232, 248]);
   assert.ok(visible.every(({ y }) => y === 0));
   assert.ok(starts.length > visible.length, "calendar grid includes the offscreen reserve");
   const prepared = starts.length;
   const future = f.adapter.pointToPixel({
-    timestamp: bars[0].timestamp + 100 * 86400000,
+    timestamp: Date.UTC(2024, 3, 1),
     value: 11
   });
   assert.equal(visible.at(-1).x, Math.round(future.x) + 0.5);
