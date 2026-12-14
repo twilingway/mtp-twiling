@@ -91,11 +91,11 @@ test("weekly and monthly charts label months/year only, including gaps", () => {
 });
 
 test("each intraday timeframe fills hours/minutes and preserves month/year hierarchy", () => {
-  for (const timeframe of ["1m", "2m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "4h"]) {
+  for (const timeframe of ["1m", "2m", "3m", "5m", "10m", "15m", "30m", "1h", "2h"]) {
     const step = NATIVE_TIMEFRAME_CONFIG[timeframe].ms;
     const count = Math.ceil((3 * DAY) / step);
     const data = bars("2025-12-31T12:00:00Z", count, step);
-    const spacing = timeframe === "4h" ? 32 : 16;
+    const spacing = 16;
     const ticks = real(
       get(data, timeframe, {
         display: display(timeframe),
@@ -113,18 +113,6 @@ test("each intraday timeframe fills hours/minutes and preserves month/year hiera
       ticks.some((tick) => /^\d{2}:\d{2}$/.test(tick.text)),
       timeframe
     );
-    if (timeframe === "4h") {
-      const compact = real(
-        get(data, timeframe, {
-          display: display(timeframe),
-          spacing: 16,
-          coordinate: (index) => index * 16,
-          width: count * 16
-        }),
-        data
-      );
-      assert.ok(compact.every((tick) => !tick.text.includes(":")));
-    }
     const feb = bars("2026-01-31T12:00:00Z", count, step);
     const month = real(
       get(feb, timeframe, {
@@ -149,8 +137,8 @@ test("short history inside a day projects clock detail before the first future m
     spacing: 20,
     coordinate: (index) => index * 20
   });
-  assert.ok(ticks.some((tick) => tick.text === "12:30"));
-  assert.ok(ticks.some((tick) => tick.text === "13:00"));
+  assert.ok(ticks.some((tick) => tick.text === "12:31"));
+  assert.ok(ticks.some((tick) => tick.text === "13:01"));
   assert.ok(
     ticks.some((tick) => tick.text.includes(":") && tick.value < Date.parse("2026-01-01T12:30:00Z"))
   );

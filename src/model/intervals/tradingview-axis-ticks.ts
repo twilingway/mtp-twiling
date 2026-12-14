@@ -3,6 +3,7 @@ import { hasCalendarAxis } from "./axis-ticks.js";
 import type { CalendarAxisTick } from "./axis-ticks.js";
 import { NATIVE_TIMEFRAME_CONFIG } from "./native-timeframes.js";
 import { projectedCalendarDomain } from "./projected-time.js";
+import { intradayGridStep } from "./intraday-grid-step.js";
 import type { GridTimestamp } from "./logical-grid.js";
 import type { NativeIntervalId } from "./registry.js";
 
@@ -37,6 +38,10 @@ const utcParts = (timestamp: number): CalendarDisplayParts => {
 };
 const wallMinutes = (date: CalendarDisplayParts) =>
   Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute) / 60_000;
+const marketWeek = (date: CalendarDisplayParts) => {
+  const day = Date.UTC(date.year, date.month - 1, date.day);
+  return day - ((new Date(day).getUTCDay() + 6) % 7) * 86_400_000;
+};
 
 /** LC 5.0.9's weights, applied to the same display zone used by the labels. */
 export function tradingViewTimeWeight(
@@ -96,16 +101,20 @@ export class TradingViewAxisTicksCache {
   private points: GridTimestamp[] = [];
   private domain: ReturnType<typeof projectedCalendarDomain> = null;
   private real = new Map<number, Mark[]>();
+  private realMarks: Mark[] = [];
+  private dayStarts: number[] = [];
+  private weeks: Mark[] = [];
   private marks: Mark[] = [];
   private labels = new Map<number, { weight: number; text: string }>();
   private prepared: { from: number; to: number } | null = null;
   private frame: { key: readonly number[]; ticks: readonly CalendarAxisTick[] } | null = null;
   private distance = 0;
+  private clockStep = 0;
   private detailed = false;
   private generation = 0;
 
   get geometryKey(): string {
-    return `calendar:${this.generation}:${this.distance}:${Number(this.detailed)}`;
+    return `calendar:${this.generation}:${this.distance}:${this.clockStep}:${Number(this.detailed)}`;
   }
 
   private parts(timestamp: number): CalendarDisplayParts {
@@ -131,6 +140,9 @@ export class TradingViewAxisTicksCache {
 
   private readReal(): void {
     this.real.clear();
+    this.realMarks = [];
+    this.dayStarts = [];
+    this.weeks = [];
     const parts =
       this.display?.partsForData?.(this.points) ?? ((value: number) => this.parts(value));
     const first = this.points[0]!,
@@ -145,9 +157,14 @@ export class TradingViewAxisTicksCache {
       const value = this.points[index]!.timestamp;
       const date = parts(value, index);
       const weight = tradingViewTimeWeight(date, before);
+      const mark = { index, value, weight };
+      this.realMarks.push(mark);
+      if (index === 0 || weight >= 50) this.dayStarts.push(index);
+      if (this.timeframe === "4h" && (index === 0 || marketWeek(date) !== marketWeek(before)))
+        this.weeks.push({ index, value, weight: 50 });
       if (weight) {
         const bucket = this.real.get(weight) ?? [];
-        bucket.push({ index, value, weight });
+        bucket.push(mark);
         this.real.set(weight, bucket);
       }
       before = date;
@@ -197,34 +214,31 @@ export class TradingViewAxisTicksCache {
     }
   }
 
-  private *futureTier(
-    higher: readonly Mark[],
-    from: number,
-    through: number,
-    period: number,
-    weight: number
-  ): Generator<Mark> {
-    let seek = from;
-    while (seek <= through) {
-      let resume: number | null = null;
-      for (const mark of this.future(seek, through, period)) {
-        if (mark.weight !== weight) continue;
-        const right = lowerBound(higher, mark.index);
-        const leftIndex = higher[right - 1]?.index ?? -Infinity;
-        if (mark.index - leftIndex < this.distance) {
-          resume = leftIndex + this.distance;
-        } else if (right < higher.length && higher[right]!.index - mark.index < this.distance) {
-          resume = higher[right]!.index + this.distance;
-        } else {
-          yield mark;
-          resume = mark.index + this.distance;
-        }
-        // A rejected minute cannot become eligible inside a known collision interval. Seek
-        // directly past it, even when a zoomed-out viewport spans the entire future horizon.
-        break;
-      }
-      if (resume === null) return;
-      seek = resume;
+  private *loadedClocks(): Generator<Mark> {
+    for (let day = 0; day < this.dayStarts.length; day++) {
+      const start = this.dayStarts[day]!;
+      const end = this.dayStarts[day + 1] ?? this.points.length;
+      for (let index = start + this.distance; index < end; index += this.distance)
+        yield this.realMarks[index]!;
+    }
+  }
+
+  private *futureClocks(calendar: readonly Mark[], from: number, through: number): Generator<Mark> {
+    // Continue the last loaded day's actual anchor. Later projected days start at their first
+    // projected date slot, with no assumed market opening or fixed 24-hour DST duration.
+    const starts = [
+      this.dayStarts.at(-1)!,
+      ...calendar.filter((mark) => mark.weight >= 50).map((mark) => mark.index)
+    ];
+    const low = Math.max(this.points.length, from);
+    for (let day = 0; day < starts.length; day++) {
+      const start = starts[day]!;
+      const end = Math.min(through + 1, starts[day + 1] ?? through + 1);
+      const first = start + Math.max(1, Math.ceil((low - start) / this.distance)) * this.distance;
+      // Seek directly to the requested reserve on the day's integer lattice, even for 1m
+      // windows many months ahead. No lower-weight clock candidates are ever backfilled.
+      for (let index = first; index < end; index += this.distance)
+        yield { index, value: this.domain!.timestamp(index)!, weight: 30 };
     }
   }
 
@@ -240,34 +254,33 @@ export class TradingViewAxisTicksCache {
     );
     const calendar = [...this.future(this.points.length, through, 1440)];
     let selected: Mark[] = [];
-    for (let tier = 0; tier < tiers.length; tier++) {
-      const weight = tiers[tier]!;
-      if ((this.timeframe === "1M" || this.timeframe === "1w") && weight < 60) continue;
-      if (this.timeframe === "1d" && weight < (this.detailed ? 50 : 60)) continue;
-      const higher = mergeTier(selected, this.real.get(weight) ?? [], this.distance);
-      let projected: Iterable<Mark>;
-      if (weight >= 50) {
-        projected = calendar;
-      } else {
-        // A higher mark resets lower-tier greedy phase. Begin at a canonical higher anchor,
-        // with one radius per remaining tier; never enumerate an entire future minute horizon.
-        const needed = Math.max(
-          this.points.length - 1,
-          from - (tiers.length - tier) * this.distance
-        );
-        const anchor = higher[lowerBound(higher, needed) - 1]?.index ?? this.points.length - 1;
-        projected = this.futureTier(
-          higher,
-          Math.max(this.points.length, anchor),
-          through,
-          periods[tier - 3]!,
-          weight
-        );
+    if (this.timeframe === "4h") {
+      const projected = calendar
+        .filter(
+          (mark) =>
+            marketWeek(this.parts(mark.value)) !==
+            marketWeek(this.parts(domain.timestamp(mark.index - 1)!))
+        )
+        .map((mark) => ({ ...mark, weight: 50 }));
+      selected = mergeTier(mergeTier([], this.weeks, this.distance), projected, this.distance);
+    } else
+      for (let tier = 0; tier < 3; tier++) {
+        const weight = tiers[tier]!;
+        if ((this.timeframe === "1M" || this.timeframe === "1w") && weight < 60) continue;
+        if (this.timeframe === "1d" && weight < (this.detailed ? 50 : 60)) continue;
+        const higher = mergeTier(selected, this.real.get(weight) ?? [], this.distance);
+        function* candidates() {
+          for (const mark of calendar) if (mark.weight === weight) yield mark;
+        }
+        selected = mergeTier(higher, candidates(), this.distance);
       }
-      function* candidates() {
-        for (const mark of projected) if (mark.weight === weight) yield mark;
-      }
-      selected = mergeTier(higher, candidates(), this.distance);
+    if (this.clockStep) {
+      const higher = mergeTier(selected, this.loadedClocks(), this.distance);
+      selected = mergeTier(
+        higher,
+        this.futureClocks(calendar, from - this.distance, through),
+        this.distance
+      );
     }
     this.marks = selected;
     this.prepared = {
@@ -305,7 +318,13 @@ export class TradingViewAxisTicksCache {
     const origin = coordinate(first);
     const spacing = options.spacing ?? coordinate(first + 1) - origin;
     if (!Number.isFinite(origin) || !Number.isFinite(spacing) || spacing <= 0) return [];
-    const distance = Math.max(1, Math.ceil((80 * Math.max(1, fontSize / 11)) / spacing));
+    const interval = NATIVE_TIMEFRAME_CONFIG[timeframe].ms;
+    const intraday = timeframe !== "4h" && (timeframe.endsWith("m") || timeframe.endsWith("h"));
+    const step =
+      intraday && interval !== null ? intradayGridStep(interval, spacing, fontSize) : null;
+    const distance =
+      step?.bars ?? Math.max(1, Math.ceil((80 * Math.max(1, fontSize / 11)) / spacing));
+    const clockStep = step?.minutes ?? 0;
     const detailed = timeframe === "1d" && spacing >= 24;
     const changed =
       this.revision !== revision ||
@@ -322,9 +341,10 @@ export class TradingViewAxisTicksCache {
       this.readReal();
       this.generation++;
     }
-    if (this.distance !== distance || this.detailed !== detailed) {
+    if (this.distance !== distance || this.detailed !== detailed || this.clockStep !== clockStep) {
       this.clear();
       this.distance = distance;
+      this.clockStep = clockStep;
       this.detailed = detailed;
     }
     const domain = this.domain;
@@ -377,10 +397,14 @@ export class TradingViewAxisTicksCache {
     this.points = [];
     this.domain = null;
     this.real.clear();
+    this.realMarks = [];
+    this.dayStarts = [];
+    this.weeks = [];
     this.revision = null;
     this.timeframe = null;
     this.display = undefined;
     this.distance = 0;
+    this.clockStep = 0;
     this.detailed = false;
   }
 }
