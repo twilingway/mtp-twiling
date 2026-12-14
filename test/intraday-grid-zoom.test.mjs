@@ -46,16 +46,15 @@ const realTicks = (ticks, data) =>
 const clockTicks = (ticks, data) =>
   realTicks(ticks, data).filter((tick) => tick.text.includes(":"));
 const signatures = (ticks) => Array.from(ticks, ({ value, text }) => [value, text]);
-const dayKey = (parts) => `${parts.year}-${parts.month}-${parts.day}`;
-function logicalDayPositions(data, axis) {
-  const starts = new Map();
-  const positions = new Map();
-  data.forEach((point, index) => {
-    const key = dayKey(axis.parts(point.timestamp));
-    if (!starts.has(key)) starts.set(key, index);
-    positions.set(point.timestamp, index - starts.get(key));
-  });
-  return positions;
+const minuteOfDay = (axis, value) => {
+  const date = axis.parts(value);
+  return date.hour * 60 + date.minute;
+};
+function assertCanonical(clocks, axis, period, message = "") {
+  for (const tick of clocks) {
+    assert.equal(minuteOfDay(axis, tick.value) % period, 0, `${message}: ${tick.text}`);
+    assert.equal(tick.value % MINUTE, 0, `${message}: clock carries seconds`);
+  }
 }
 
 test("hourly zoom uses one nice clock period without smaller detail between session boundaries", () => {
@@ -65,16 +64,12 @@ test("hourly zoom uses one nice clock period without smaller detail between sess
   const expected = [1440, 720, 720, 720, 360, 360, 240, 180, 180, 120, 60];
   const cache = new TradingViewAxisTicksCache();
   const results = new Map();
-  const positions = logicalDayPositions(data, axis);
   for (let index = 0; index < spacings.length; index++) {
     const spacing = spacings[index],
       period = expected[index];
     const ticks = cache.get(data, "1h", request(data, spacing, axis));
     const clocks = clockTicks(ticks, data);
-    for (const tick of clocks) {
-      assert.equal(positions.get(tick.value) % (period / 60), 0, `${spacing}: ${tick.text}`);
-      assert.ok(positions.get(tick.value) >= period / 60);
-    }
+    assertCanonical(clocks, axis, period, String(spacing));
     if (period === 360) {
       assert.ok(clocks.length > 0);
       assert.deepEqual(
@@ -130,12 +125,17 @@ test("continuous hourly data has 6h, 12h and 3h clocks in the requested zoom ban
   }
 });
 
-test("all sub-hour native charts keep an equal clock lattice on a continuous session while zooming and returning", () => {
+test("all native intraday charts keep a calendar clock lattice while zooming and returning", () => {
   const cases = [
     ["1m", 1, [15, 10, 10, 10, 10, 5, 5, 3, 3, 2, 1]],
+    ["2m", 2, [30, 20, 20, 20, 20, 10, 10, 10, 10, 10, 2]],
+    ["3m", 3, [60, 30, 30, 30, 30, 15, 15, 15, 15, 15, 3]],
     ["5m", 5, [120, 60, 60, 60, 30, 30, 20, 15, 15, 10, 5]],
+    ["10m", 10, [180, 120, 120, 120, 60, 60, 60, 30, 30, 20, 10]],
     ["15m", 15, [240, 180, 120, 120, 120, 120, 60, 60, 60, 30, 15]],
-    ["30m", 30, [720, 360, 240, 240, 180, 180, 120, 120, 120, 60, 30]]
+    ["30m", 30, [720, 360, 240, 240, 180, 180, 120, 120, 120, 60, 30]],
+    ["1h", 60, [1440, 720, 720, 720, 360, 360, 240, 180, 180, 120, 60]],
+    ["2h", 120, [2880, 1440, 1440, 1440, 720, 720, 720, 360, 360, 240, 120]]
   ];
   for (const [timeframe, minutes, expectedPeriods] of cases) {
     const data = continuous(minutes);
@@ -210,16 +210,15 @@ test("market clock alignment stays in Moscow while clock labels follow the viewe
     signatures(b.filter((tick) => !tick.text.includes(":")))
   );
   const clocks = b.filter((tick) => tick.text.includes(":"));
-  const positions = logicalDayPositions(data, moscow);
   assert.ok(clocks.length > 0);
   for (const tick of clocks) {
-    assert.equal(positions.get(tick.value) % 6, 0);
+    assert.equal(minuteOfDay(moscow, tick.value) % 360, 0);
     assert.equal(tick.text, newYork.clock(tick.value));
     assert.notEqual(tick.text, moscow.clock(tick.value));
   }
 });
 
-test("each actual day resets from its first candle, including partial days and missing hours", () => {
+test("partial days, missing hours and prepends retain the market-midnight clock phase", () => {
   const data = [];
   for (const [day, hours] of [
     [2, [6, 7, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19]],
@@ -230,20 +229,9 @@ test("each actual day resets from its first candle, including partial days and m
   const cache = new TradingViewAxisTicksCache();
   const ticks = cache.get(data, "1h", request(data, 20, axis));
   const clocks = clockTicks(ticks, data);
-  const positions = logicalDayPositions(data, axis);
-  assert.ok(clocks.every((tick) => positions.get(tick.value) % 4 === 0));
-  assert.deepEqual(
-    clocks
-      .filter((tick) => axis.parts(tick.value).day === 2)
-      .map((tick) => axis.parts(tick.value).hour),
-    [11, 16]
-  );
-  assert.deepEqual(
-    clocks
-      .filter((tick) => axis.parts(tick.value).day === 3)
-      .map((tick) => axis.parts(tick.value).hour),
-    [13, 17]
-  );
+  assertCanonical(clocks, axis, 240);
+  assert.ok(clocks.some((tick) => tick.value === Date.UTC(2026, 2, 2, 9)));
+  assert.ok(clocks.some((tick) => tick.value === Date.UTC(2026, 2, 3, 13)));
 
   const partial = Array.from({ length: 60 }, (_, index) => ({
     timestamp: Date.UTC(2026, 2, 1, 10) + index * 60 * MINUTE
@@ -256,18 +244,15 @@ test("each actual day resets from its first candle, including partial days and m
   const firstDayClocks = clockTicks(loaded, partial).filter(
     (tick) => utc.parts(tick.value).day === 1
   );
-  assert.deepEqual(
-    firstDayClocks.map((tick) => utc.parts(tick.value).hour),
-    [16]
-  );
+  assertCanonical(firstDayClocks, utc, 360);
+  assert.ok(firstDayClocks.some((tick) => utc.parts(tick.value).hour === 18));
   const prepended = [{ timestamp: Date.UTC(2026, 2, 1, 9) }, ...partial];
   const changed = cache.get(prepended, "1h", { ...request(prepended, 14.5, utc), revision: 2 });
-  assert.deepEqual(
-    clockTicks(changed, prepended)
-      .filter((tick) => utc.parts(tick.value).day === 1)
-      .map((tick) => utc.parts(tick.value).hour),
-    [15]
+  const changedClocks = clockTicks(changed, prepended).filter(
+    (tick) => utc.parts(tick.value).day === 1
   );
+  assertCanonical(changedClocks, utc, 360);
+  assert.ok(changedClocks.some((tick) => utc.parts(tick.value).hour === 18));
 });
 
 test("4h shows only first available ISO-week candles, without midweek month/year/day marks", () => {
@@ -326,8 +311,7 @@ test("DST day resets use all actual market-date transitions and match lazy proje
     const loaded = new TradingViewAxisTicksCache().get(data, "1h", options);
     const future = new TradingViewAxisTicksCache().get(data.slice(0, 3), "1h", options);
     assert.deepEqual(signatures(future), signatures(loaded));
-    const positions = logicalDayPositions(data, axis);
-    for (const tick of clockTicks(loaded, data)) assert.equal(positions.get(tick.value) % 6, 0);
+    assertCanonical(clockTicks(loaded, data), axis, 360);
   }
 });
 
@@ -380,10 +364,14 @@ test("within one band pan, reverse pan and clear preserve timestamps without rer
 test("lazy single-step future agrees with loaded dates for sub-hour, hourly and DST windows", () => {
   for (const [timeframe, minutes, spacing] of [
     ["1m", 1, 14.5],
+    ["2m", 2, 14.5],
+    ["3m", 3, 14.5],
     ["5m", 5, 20],
+    ["10m", 10, 20],
     ["15m", 15, 60],
     ["30m", 30, 14.5],
     ["1h", 60, 14.5],
+    ["2h", 120, 60],
     ["4h", 240, 60]
   ]) {
     const data = continuous(minutes, 12);

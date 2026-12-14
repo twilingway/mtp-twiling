@@ -1,7 +1,7 @@
 const minuteSteps = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 240, 360, 720, 1440];
 const daySteps = [2, 3, 5, 7, 10, 14, 20, 30, 60, 90, 180, 365];
 
-/** A zoom band has one nice duration, used as a logical stride from each market day's first bar. */
+/** A zoom band has one market-clock period and a quantized collision radius in native bars. */
 export function intradayGridStep(
   intervalMs: number,
   spacing: number,

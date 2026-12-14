@@ -4,6 +4,13 @@ import type { CalendarAxisTick } from "./axis-ticks.js";
 import { NATIVE_TIMEFRAME_CONFIG } from "./native-timeframes.js";
 import { projectedCalendarDomain } from "./projected-time.js";
 import { intradayGridStep } from "./intraday-grid-step.js";
+import {
+  calendarClockPoint,
+  calendarWallMinute as wallMinutes,
+  loadedCalendarClocks,
+  projectedCalendarClocks
+} from "./calendar-clock-grid.js";
+import type { CalendarClockPoint } from "./calendar-clock-grid.js";
 import type { GridTimestamp } from "./logical-grid.js";
 import type { NativeIntervalId } from "./registry.js";
 
@@ -36,8 +43,6 @@ const utcParts = (timestamp: number): CalendarDisplayParts => {
     minute: date.getUTCMinutes()
   };
 };
-const wallMinutes = (date: CalendarDisplayParts) =>
-  Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute) / 60_000;
 const marketWeek = (date: CalendarDisplayParts) => {
   const day = Date.UTC(date.year, date.month - 1, date.day);
   return day - ((new Date(day).getUTCDay() + 6) % 7) * 86_400_000;
@@ -81,8 +86,8 @@ function mergeTier(higher: readonly Mark[], candidates: Iterable<Mark>, distance
       result.push(higherMark);
       previous = higherMark.index;
     }
-    if (mark.index - previous < distance) continue;
-    if (right < higher.length && higher[right]!.index - mark.index < distance) continue;
+    if (mark.index - previous < distance - 1e-8) continue;
+    if (right < higher.length && higher[right]!.index - mark.index < distance - 1e-8) continue;
     result.push(mark);
     previous = mark.index;
   }
@@ -102,7 +107,7 @@ export class TradingViewAxisTicksCache {
   private domain: ReturnType<typeof projectedCalendarDomain> = null;
   private real = new Map<number, Mark[]>();
   private realMarks: Mark[] = [];
-  private dayStarts: number[] = [];
+  private clockPoints: CalendarClockPoint[] = [];
   private weeks: Mark[] = [];
   private marks: Mark[] = [];
   private labels = new Map<number, { weight: number; text: string }>();
@@ -141,7 +146,7 @@ export class TradingViewAxisTicksCache {
   private readReal(): void {
     this.real.clear();
     this.realMarks = [];
-    this.dayStarts = [];
+    this.clockPoints = [];
     this.weeks = [];
     const parts =
       this.display?.partsForData?.(this.points) ?? ((value: number) => this.parts(value));
@@ -159,7 +164,7 @@ export class TradingViewAxisTicksCache {
       const weight = tradingViewTimeWeight(date, before);
       const mark = { index, value, weight };
       this.realMarks.push(mark);
-      if (index === 0 || weight >= 50) this.dayStarts.push(index);
+      this.clockPoints.push(calendarClockPoint(index, value, date));
       if (this.timeframe === "4h" && (index === 0 || marketWeek(date) !== marketWeek(before)))
         this.weeks.push({ index, value, weight: 50 });
       if (weight) {
@@ -215,31 +220,31 @@ export class TradingViewAxisTicksCache {
   }
 
   private *loadedClocks(): Generator<Mark> {
-    for (let day = 0; day < this.dayStarts.length; day++) {
-      const start = this.dayStarts[day]!;
-      const end = this.dayStarts[day + 1] ?? this.points.length;
-      for (let index = start + this.distance; index < end; index += this.distance)
-        yield this.realMarks[index]!;
-    }
+    const nativeMs = NATIVE_TIMEFRAME_CONFIG[this.timeframe!].ms!;
+    for (const reference of loadedCalendarClocks(
+      this.clockPoints,
+      this.clockStep,
+      nativeMs,
+      (value) => this.parts(value)
+    ))
+      if (!Number.isInteger(reference.index) || this.realMarks[reference.index]!.weight < 50)
+        yield { ...reference, weight: 30 };
   }
 
   private *futureClocks(calendar: readonly Mark[], from: number, through: number): Generator<Mark> {
-    // Continue the last loaded day's actual anchor. Later projected days start at their first
-    // projected date slot, with no assumed market opening or fixed 24-hour DST duration.
-    const starts = [
-      this.dayStarts.at(-1)!,
-      ...calendar.filter((mark) => mark.weight >= 50).map((mark) => mark.index)
-    ];
-    const low = Math.max(this.points.length, from);
-    for (let day = 0; day < starts.length; day++) {
-      const start = starts[day]!;
-      const end = Math.min(through + 1, starts[day + 1] ?? through + 1);
-      const first = start + Math.max(1, Math.ceil((low - start) / this.distance)) * this.distance;
-      // Seek directly to the requested reserve on the day's integer lattice, even for 1m
-      // windows many months ahead. No lower-weight clock candidates are ever backfilled.
-      for (let index = first; index < end; index += this.distance)
-        yield { index, value: this.domain!.timestamp(index)!, weight: 30 };
-    }
+    const nativeMs = NATIVE_TIMEFRAME_CONFIG[this.timeframe!].ms!;
+    const days = calendar.filter((mark) => mark.weight >= 50);
+    for (const reference of projectedCalendarClocks(
+      this.clockPoints.at(-1)!,
+      this.domain!,
+      days,
+      this.clockStep,
+      nativeMs,
+      from,
+      through,
+      (value) => this.parts(value)
+    ))
+      yield { ...reference, weight: 30 };
   }
 
   private prepare(low: number, high: number, spacing: number): void {
@@ -375,9 +380,12 @@ export class TradingViewAxisTicksCache {
     for (let index = lowerBound(this.marks, low); index < this.marks.length; index++) {
       const mark = this.marks[index]!;
       if (mark.index > high) break;
-      const coord = options.exactCoordinates
-        ? coordinate(mark.index)
-        : origin + (mark.index - first) * spacing;
+      let coord = origin + (mark.index - first) * spacing;
+      if (options.exactCoordinates) {
+        const left = Math.floor(mark.index);
+        const x = coordinate(left);
+        coord = left === mark.index ? x : x + (coordinate(left + 1) - x) * (mark.index - left);
+      }
       if (Number.isFinite(coord) && coord >= -width && coord <= 2 * width)
         ticks.push({ coord, value: mark.value, text: this.labels.get(mark.index)!.text });
     }
@@ -398,7 +406,7 @@ export class TradingViewAxisTicksCache {
     this.domain = null;
     this.real.clear();
     this.realMarks = [];
-    this.dayStarts = [];
+    this.clockPoints = [];
     this.weeks = [];
     this.revision = null;
     this.timeframe = null;
