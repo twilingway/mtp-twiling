@@ -23,7 +23,7 @@ import { attachCalendarXAxis } from "./kline-calendar-axis.js";
 import { klineDateFormatter } from "../i18n/chart-formatters.js";
 import { intlLocale } from "../i18n/preferences.js";
 import { resolveTimeZone } from "../i18n/timezones.js";
-import { calendarAxisDisplay } from "../i18n/calendar-axis.js";
+import { marketCalendarAxisDisplay } from "../i18n/market-calendar-axis.js";
 import { initializeKlineIndicators } from "./kline-indicators.js";
 import { attachVolumePaneLayout } from "./kline-pane-layout.js";
 import { attachKlineCanvasResize } from "./kline-canvas-resize.js";
@@ -152,7 +152,7 @@ export function makeKline(options: ChartOptions): ChartAdapter {
     chart,
     () => data,
     timeframe,
-    calendarAxisDisplay(timeframe, options)
+    marketCalendarAxisDisplay(timeframe, options, options.row)
   );
   const volumeLayout = attachVolumePaneLayout(chart, {
     enabled: indicators.volume,
