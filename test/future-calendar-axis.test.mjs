@@ -289,21 +289,21 @@ test("KLine uses unclipped native visible indices and never moves the camera or 
     defaultTicks: []
   });
   assert.ok(
-    result.some((tick) => tick.value === at("2026-01-31")),
-    "the first real bar retains the shared logical lattice origin"
+    !result.some((tick) => tick.value === at("2026-01-31")),
+    "an arbitrary first bar does not replace the next actual calendar boundary"
   );
   assert.ok(
-    !result.some((tick) => tick.value === at("2026-02-01")),
-    "a month boundary six pixels away must not insert a narrow extra cell"
+    result.some((tick) => tick.value === at("2026-02-01")),
+    "the projected next month begins at its real calendar position"
   );
   assert.ok(result.some((tick) => new Date(tick.value).getUTCMonth() === 6));
   const domain = projectedCalendarDomain(data, DAY);
   for (let index = 0; index < result.length; index++) {
     const logical = (result[index].value - data[0].timestamp) / DAY;
-    assert.equal(logical % 15, 0);
+    assert.equal(new Date(result[index].value).getUTCDate(), 1);
     assert.equal(result[index].coord, 40 + logical * 6);
     assert.ok(result[index].value <= domain.end);
-    if (index) assert.equal(result[index].coord - result[index - 1].coord, 90);
+    if (index) assert.ok(result[index].coord - result[index - 1].coord >= 80);
   }
   dispose();
   assert.equal(template.createTicks({ bounding: { width: 1200 }, defaultTicks: [] }).length, 0);

@@ -560,10 +560,10 @@ test("shared binding derives grid+axis once, but paints every cleared Y/DPR/heig
 
 test("real adapter invalidates setData and temporal insertions but retains same-time OHLC updates", () => {
   const fixture = nativeFixture("lightweight");
-  const { UniformAxisTicksCache } = fixture.load("model/intervals/uniform-axis-ticks.ts");
-  const original = UniformAxisTicksCache.prototype.clear;
+  const { TradingViewAxisTicksCache } = fixture.load("model/intervals/tradingview-axis-ticks.ts");
+  const original = TradingViewAxisTicksCache.prototype.clear;
   let clears = 0;
-  UniformAxisTicksCache.prototype.clear = function () {
+  TradingViewAxisTicksCache.prototype.clear = function () {
     clears++;
     return original.call(this);
   };
@@ -600,6 +600,6 @@ test("real adapter invalidates setData and temporal insertions but retains same-
     fixture.adapter.destroy();
     assert.equal(clears, 6);
   } finally {
-    UniformAxisTicksCache.prototype.clear = original;
+    TradingViewAxisTicksCache.prototype.clear = original;
   }
 });
