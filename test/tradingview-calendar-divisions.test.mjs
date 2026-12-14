@@ -137,8 +137,8 @@ test("short history inside a day projects clock detail before the first future m
     spacing: 20,
     coordinate: (index) => index * 20
   });
-  assert.ok(ticks.some((tick) => tick.text === "12:31"));
-  assert.ok(ticks.some((tick) => tick.text === "13:01"));
+  assert.ok(ticks.some((tick) => tick.text === "12:30"));
+  assert.ok(ticks.some((tick) => tick.text === "13:00"));
   assert.ok(
     ticks.some((tick) => tick.text.includes(":") && tick.value < Date.parse("2026-01-01T12:30:00Z"))
   );
@@ -206,9 +206,10 @@ test("selected timezone controls both crossed boundaries and actual clock text",
     )
   );
   const nepal = bars("2026-03-03T00:00:00Z", 160, 2 * MINUTE);
+  const nepalDisplay = display("2m", "Asia/Kathmandu");
   const ticks = real(
     get(nepal, "2m", {
-      display: display("2m", "Asia/Kathmandu"),
+      display: nepalDisplay,
       spacing: 80,
       width: 14000,
       coordinate: (index) => index * 80
@@ -216,7 +217,12 @@ test("selected timezone controls both crossed boundaries and actual clock text",
     nepal
   );
   assert.ok(
-    ticks.some((tick) => tick.value === Date.parse("2026-03-03T00:16:00Z") && tick.text === "06:01")
+    ticks.some((tick) => tick.value === Date.parse("2026-03-03T00:15:00Z") && tick.text === "06:00")
+  );
+  assert.ok(
+    ticks
+      .filter((tick) => tick.text.includes(":"))
+      .every((tick) => nepalDisplay.parts(tick.value).minute % 2 === 0)
   );
 });
 
