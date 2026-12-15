@@ -4,6 +4,7 @@ import type { CalendarAxisTick } from "./axis-ticks.js";
 import { NATIVE_TIMEFRAME_CONFIG } from "./native-timeframes.js";
 import { projectedCalendarDomain } from "./projected-time.js";
 import { intradayGridStep } from "./intraday-grid-step.js";
+import { dailyCalendarStep } from "./daily-calendar-step.js";
 import {
   calendarClockPoint,
   calendarWallMinute as wallMinutes,
@@ -109,17 +110,19 @@ export class TradingViewAxisTicksCache {
   private realMarks: Mark[] = [];
   private clockPoints: CalendarClockPoint[] = [];
   private weeks: Mark[] = [];
+  private dailyMonths: { key: number; mark: Mark }[] = [];
   private marks: Mark[] = [];
   private labels = new Map<number, { weight: number; text: string }>();
   private prepared: { from: number; to: number } | null = null;
   private frame: { key: readonly number[]; ticks: readonly CalendarAxisTick[] } | null = null;
   private distance = 0;
   private clockStep = 0;
+  private monthStep = 0;
   private detailed = false;
   private generation = 0;
 
   get geometryKey(): string {
-    return `calendar:${this.generation}:${this.distance}:${this.clockStep}:${Number(this.detailed)}`;
+    return `calendar:${this.generation}:${this.distance}:${this.clockStep}:${Number(this.detailed)}:${this.monthStep}`;
   }
 
   private parts(timestamp: number): CalendarDisplayParts {
@@ -148,6 +151,7 @@ export class TradingViewAxisTicksCache {
     this.realMarks = [];
     this.clockPoints = [];
     this.weeks = [];
+    this.dailyMonths = [];
     const parts =
       this.display?.partsForData?.(this.points) ?? ((value: number) => this.parts(value));
     const first = this.points[0]!,
@@ -167,6 +171,14 @@ export class TradingViewAxisTicksCache {
       this.clockPoints.push(calendarClockPoint(index, value, date));
       if (this.timeframe === "4h" && (index === 0 || marketWeek(date) !== marketWeek(before)))
         this.weeks.push({ index, value, weight: 50 });
+      if (
+        this.timeframe === "1d" &&
+        (index === 0 ? date.day === 1 : date.year !== before.year || date.month !== before.month)
+      )
+        this.dailyMonths.push({
+          key: date.year * 12 + date.month - 1,
+          mark: { index, value, weight: date.month === 1 ? 70 : 60 }
+        });
       if (weight) {
         const bucket = this.real.get(weight) ?? [];
         bucket.push(mark);
@@ -259,7 +271,19 @@ export class TradingViewAxisTicksCache {
     );
     const calendar = [...this.future(this.points.length, through, 1440)];
     let selected: Mark[] = [];
-    if (this.timeframe === "4h") {
+    if (this.monthStep) {
+      // January changes only the text on an existing period boundary. No greedy collision
+      // pass may remove a selected month or backfill another month into an empty period.
+      selected = this.dailyMonths
+        .filter(({ key }) => key % this.monthStep === 0)
+        .map(({ mark }) => mark);
+      for (const mark of calendar) {
+        if (mark.weight < 60) continue;
+        const date = this.parts(mark.value);
+        if ((date.year * 12 + date.month - 1) % this.monthStep === 0)
+          selected.push({ ...mark, weight: date.month === 1 ? 70 : 60 });
+      }
+    } else if (this.timeframe === "4h") {
       const projected = calendar
         .filter(
           (mark) =>
@@ -331,6 +355,7 @@ export class TradingViewAxisTicksCache {
       step?.bars ?? Math.max(1, Math.ceil((80 * Math.max(1, fontSize / 11)) / spacing));
     const clockStep = step?.minutes ?? 0;
     const detailed = timeframe === "1d" && spacing >= 24;
+    const monthStep = timeframe === "1d" && !detailed ? dailyCalendarStep(spacing, fontSize) : 0;
     const changed =
       this.revision !== revision ||
       this.timeframe !== timeframe ||
@@ -346,10 +371,16 @@ export class TradingViewAxisTicksCache {
       this.readReal();
       this.generation++;
     }
-    if (this.distance !== distance || this.detailed !== detailed || this.clockStep !== clockStep) {
+    if (
+      this.distance !== distance ||
+      this.detailed !== detailed ||
+      this.clockStep !== clockStep ||
+      this.monthStep !== monthStep
+    ) {
       this.clear();
       this.distance = distance;
       this.clockStep = clockStep;
+      this.monthStep = monthStep;
       this.detailed = detailed;
     }
     const domain = this.domain;
@@ -368,6 +399,7 @@ export class TradingViewAxisTicksCache {
       origin,
       spacing,
       distance,
+      monthStep,
       Number(!!options.exactCoordinates)
     ];
     if (
@@ -408,11 +440,13 @@ export class TradingViewAxisTicksCache {
     this.realMarks = [];
     this.clockPoints = [];
     this.weeks = [];
+    this.dailyMonths = [];
     this.revision = null;
     this.timeframe = null;
     this.display = undefined;
     this.distance = 0;
     this.clockStep = 0;
+    this.monthStep = 0;
     this.detailed = false;
   }
 }
